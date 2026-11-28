@@ -96,7 +96,15 @@ export function AboutSettingsScreen({}: Props) {
             </SettingsList.PressableItem>
           )}
           <SettingsList.PressableItem
-            label={_(msg`Version ${env.APP_VERSION}`)}
+            label={
+              env.BUNDLE_COMMIT_DATE
+                ? _(
+                    msg`build ${env.BUNDLE_IDENTIFIER.slice(0, 7)} · ${
+                      env.BUNDLE_COMMIT_DATE
+                    }`,
+                  )
+                : _(msg`Version ${env.APP_VERSION}`)
+            }
             accessibilityHint={_(msg`Copies build version to clipboard`)}
             onLongPress={() => {
               const newDevModeEnabled = !devModeEnabled
@@ -125,7 +133,14 @@ export function AboutSettingsScreen({}: Props) {
             }}>
             <SettingsList.ItemIcon icon={WrenchIcon} />
             <SettingsList.ItemText>
-              <Trans>Version {env.APP_VERSION}</Trans>
+              {env.BUNDLE_COMMIT_DATE ? (
+                <Trans>
+                  build {env.BUNDLE_IDENTIFIER.slice(0, 7)} ·{' '}
+                  {env.BUNDLE_COMMIT_DATE}
+                </Trans>
+              ) : (
+                <Trans>Version {env.APP_VERSION}</Trans>
+              )}
             </SettingsList.ItemText>
             <SettingsList.BadgeText>{env.APP_METADATA}</SettingsList.BadgeText>
           </SettingsList.PressableItem>

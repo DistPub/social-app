@@ -14,11 +14,7 @@ export const RELEASE_VERSION: string =
  * The env the app is running in e.g. development, testflight, production, e2e
  */
 export const ENV: string = process.env.EXPO_PUBLIC_ENV as
-  | 'production'
-  | 'testflight'
-  | 'development'
-  | 'e2e'
-  | (string & {})
+  'production' | 'testflight' | 'development' | 'e2e' | (string & {})
 
 /**
  * Indicates whether the app is running in TestFlight
@@ -59,13 +55,18 @@ export const BUNDLE_DATE: number =
     : Number(process.env.EXPO_PUBLIC_BUNDLE_DATE)
 
 /**
+ * ISO 8601 timestamp of the commit the bundle was built from. Web builds
+ * inject it from git (see webpack.config.js getGitBuildInfo); empty on
+ * native or when git is unavailable.
+ */
+export const BUNDLE_COMMIT_DATE: string =
+  process.env.EXPO_PUBLIC_BUNDLE_COMMIT_DATE || ''
+
+/**
  * The log level for the app.
  */
 export const LOG_LEVEL = (process.env.EXPO_PUBLIC_LOG_LEVEL || 'info') as
-  | 'debug'
-  | 'info'
-  | 'warn'
-  | 'error'
+  'debug' | 'info' | 'warn' | 'error'
 
 /**
  * Enable debug logs for specific logger instances
