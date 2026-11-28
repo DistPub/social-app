@@ -11,6 +11,7 @@ import {clearDmeStorage} from '#/lib/dme-embed/dmeStorage'
 import {sendToDme} from '#/lib/dme-embed/useDmeEmbedBridge'
 import {useDmeTokenProvider} from '#/lib/dme-embed/useDmeTokenProvider'
 import {useIntentHandler} from '#/lib/hooks/useIntentHandler'
+import {useAutoRegisterWebPush} from '#/lib/notifications/web-push-hooks'
 import {getCurrentRoute} from '#/lib/routes/helpers'
 import {type NavigationProp} from '#/lib/routes/types'
 import {resetDmeActionNeeded} from '#/state/dme/useDmeActionNeeded'
@@ -141,6 +142,29 @@ function ShellInner() {
   useComposerKeyboardShortcut()
   useIntentHandler()
   useDmeChatActive(dmeReady, isAtMessages)
+  useAutoRegisterWebPush()
+
+  // Web push notification clicks (public/sw-push.js). An already-running
+  // client receives the deep link via postMessage and routes it through the
+  // same SPA navigation used by DME_NAVIGATE; the no-visible-client case is
+  // handled in the SW itself with clients.openWindow.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const handler = (event: MessageEvent) => {
+      const data = event.data as {type?: string; uri?: string} | undefined
+      if (
+        data?.type === 'fatesky-web-push-navigate' &&
+        typeof data.uri === 'string'
+      ) {
+        const [name, params] = router.matchPath(data.uri)
+        navigator.dispatch(CommonActions.navigate(name, params))
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', handler)
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handler)
+    }
+  }, [navigator])
 
   // DME link handling (DME_NAVIGATE / DME_OPEN_URL). The bridge pre-validates
   // `path`/`url` against injection (see useDmeEmbedBridge) before calling

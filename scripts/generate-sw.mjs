@@ -42,6 +42,12 @@ await generateSW({
   skipWaiting: true,
   cleanupOutdatedCaches: true,
 
+  // Web push handlers (push / notificationclick) live in public/sw-push.js.
+  // DECISION D0 (.workbuddy/plan/prd-web-push.md): sw-push.js stays PRECACHED
+  // — the globPatterns below match it, giving it a free revision hash and SW
+  // update propagation on every change. DO NOT add it to globIgnores.
+  importScripts: ['/sw-push.js'],
+
   // SPA offline fallback: any navigation without a cached match falls back to
   // the precached app shell, which boots the SPA client-side router.
   navigateFallback: '/index.html',

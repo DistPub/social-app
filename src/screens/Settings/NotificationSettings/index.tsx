@@ -7,13 +7,15 @@ import {useLingui} from '@lingui/react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 
 import {useAppState} from '#/lib/appState'
+import {useWebPushSettings} from '#/lib/notifications/web-push-hooks'
 import {
   type AllNavigatorParams,
   type NativeStackScreenProps,
 } from '#/lib/routes/types'
 import {useNotificationSettingsQuery} from '#/state/queries/notifications/settings'
-import {atoms as a} from '#/alf'
+import {atoms as a, platform, useTheme} from '#/alf'
 import {Admonition} from '#/components/Admonition'
+import * as Toggle from '#/components/forms/Toggle'
 import {At_Stroke2_Corner2_Rounded as AtIcon} from '#/components/icons/At'
 import {BellRinging_Stroke2_Corner0_Rounded as BellRingingIcon} from '#/components/icons/BellRinging'
 import {Bubble_Stroke2_Corner2_Rounded as BubbleIcon} from '#/components/icons/Bubble'
@@ -109,6 +111,7 @@ export function NotificationSettingsScreen({}: Props) {
               <SettingsList.Divider />
             </>
           )}
+          {IS_WEB && <WebPushSettingsItem />}
           {isError && (
             <View style={[a.px_lg, a.pb_md]}>
               <Admonition type="error">
@@ -245,6 +248,69 @@ export function NotificationSettingsScreen({}: Props) {
         </SettingsList.Container>
       </Layout.Content>
     </Layout.Screen>
+  )
+}
+
+function WebPushSettingsItem() {
+  const {_} = useLingui()
+  const t = useTheme()
+  const {support, enabled, busy, toggle} = useWebPushSettings()
+
+  if (!support.supported) {
+    return (
+      <>
+        <SettingsList.Item>
+          <SettingsList.ItemText style={[t.atoms.text_contrast_medium]}>
+            {support.reason === 'ios-not-installed' ? (
+              <Trans>
+                Add the app to your home screen to enable push notifications
+              </Trans>
+            ) : support.reason === 'permission-denied' ? (
+              <Trans>
+                Notifications are blocked. Enable them in your browser settings.
+              </Trans>
+            ) : support.reason === 'missing-vapid-key' ? (
+              <Trans>Push notifications are not configured.</Trans>
+            ) : (
+              <Trans>
+                Push notifications are not supported in this browser.
+              </Trans>
+            )}
+          </SettingsList.ItemText>
+        </SettingsList.Item>
+        <SettingsList.Divider />
+      </>
+    )
+  }
+
+  return (
+    <>
+      <SettingsList.Item>
+        <Toggle.Group
+          type="checkbox"
+          label={_(msg`Browser push notifications`)}
+          values={enabled ? ['web-push'] : []}
+          onChange={toggle}>
+          <Toggle.Item
+            name="web-push"
+            label={_(msg`Browser push notifications`)}
+            disabled={busy}
+            style={[
+              a.py_xs,
+              platform({
+                native: [a.justify_between],
+                web: [a.flex_row_reverse, a.gap_sm],
+              }),
+            ]}>
+            <Toggle.LabelText style={[t.atoms.text, a.font_normal]}>
+              <Trans>Browser push notifications</Trans>
+            </Toggle.LabelText>
+            <Toggle.Platform />
+          </Toggle.Item>
+        </Toggle.Group>
+      </SettingsList.Item>
+      <SettingsList.Divider />
+    </>
   )
 }
 
