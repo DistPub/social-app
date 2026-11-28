@@ -12093,3 +12093,27 @@ msgstr "你选择的兴趣可帮助我们提供你所关心的内容。"
 #: src/components/verification/VerificationsDialog.tsx:66
 msgid "Your verifications"
 msgstr "你的认证"
+
+#: src/screens/Settings/NotificationSettings/index.tsx
+msgid "Browser push notifications"
+msgstr "浏览器推送通知"
+
+#: src/screens/Settings/NotificationSettings/index.tsx
+msgid "Add the app to your home screen to enable push notifications"
+msgstr "将应用添加到主屏幕后即可开启推送通知"
+
+#: src/screens/Settings/NotificationSettings/index.tsx
+msgid "Notifications are blocked. Enable them in your browser settings."
+msgstr "通知已被阻止，请在浏览器设置中开启通知"
+
+#: src/screens/Settings/NotificationSettings/index.tsx
+msgid "Push notifications are not configured."
+msgstr "推送通知未配置"
+
+#: src/screens/Settings/NotificationSettings/index.tsx
+msgid "Push notifications are not supported in this browser."
+msgstr "当前浏览器不支持推送通知"
+
+#: src/screens/Settings/AboutSettings.tsx
+msgid "build {0} · {1}"
+msgstr "build {0} · {1}"

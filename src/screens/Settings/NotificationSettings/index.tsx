@@ -13,7 +13,7 @@ import {
   type NativeStackScreenProps,
 } from '#/lib/routes/types'
 import {useNotificationSettingsQuery} from '#/state/queries/notifications/settings'
-import {atoms as a, platform, useTheme} from '#/alf'
+import {atoms as a, useTheme} from '#/alf'
 import {Admonition} from '#/components/Admonition'
 import * as Toggle from '#/components/forms/Toggle'
 import {At_Stroke2_Corner2_Rounded as AtIcon} from '#/components/icons/At'
@@ -286,28 +286,18 @@ function WebPushSettingsItem() {
   return (
     <>
       <SettingsList.Item>
-        <Toggle.Group
+        <Toggle.Item
           type="checkbox"
+          value={enabled}
+          onChange={toggle}
+          disabled={busy}
           label={_(msg`Browser push notifications`)}
-          values={enabled ? ['web-push'] : []}
-          onChange={toggle}>
-          <Toggle.Item
-            name="web-push"
-            label={_(msg`Browser push notifications`)}
-            disabled={busy}
-            style={[
-              a.py_xs,
-              platform({
-                native: [a.justify_between],
-                web: [a.flex_row_reverse, a.gap_sm],
-              }),
-            ]}>
-            <Toggle.LabelText style={[t.atoms.text, a.font_normal]}>
-              <Trans>Browser push notifications</Trans>
-            </Toggle.LabelText>
-            <Toggle.Platform />
-          </Toggle.Item>
-        </Toggle.Group>
+          style={[a.flex_1, a.py_md, a.justify_between, a.gap_sm]}>
+          <Toggle.LabelText style={[t.atoms.text, a.text_md, a.flex_1]}>
+            <Trans>Browser push notifications</Trans>
+          </Toggle.LabelText>
+          <Toggle.Switch />
+        </Toggle.Item>
       </SettingsList.Item>
       <SettingsList.Divider />
     </>

@@ -60,6 +60,10 @@ export function useWebPushSettings() {
 
   // Recompute per account switch and when the settings screen mounts —
   // permission state can change outside our control (browser settings).
+  // Default ON whenever permission is granted: the subscription itself is
+  // ensured by useAutoRegisterWebPush (and retried by toggling), so the
+  // switch reflects the user's grant rather than transient registration
+  // state.
   useEffect(() => {
     setSupport(getWebPushSupport())
     const did = currentAccount?.did
@@ -67,10 +71,7 @@ export function useWebPushSettings() {
       setEnabled(false)
       return
     }
-    setEnabled(
-      getWebPushPermissionState() === 'granted' &&
-        !!getStoredWebPushEndpoint(did),
-    )
+    setEnabled(getWebPushPermissionState() === 'granted')
   }, [currentAccount?.did])
 
   async function toggle() {
@@ -80,8 +81,11 @@ export function useWebPushSettings() {
     setBusy(true)
     try {
       if (enabled) {
-        const ok = await unsubscribeWebPush({did, accessJwt})
-        if (ok) setEnabled(false)
+        // User intent is off: flip the switch immediately; server-side
+        // mapping cleanup is best-effort (no-op + log when nothing was
+        // registered).
+        await unsubscribeWebPush({did, accessJwt})
+        setEnabled(false)
       } else {
         if (getWebPushPermissionState() !== 'granted') {
           const result = await requestWebPushPermission()
