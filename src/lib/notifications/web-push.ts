@@ -28,12 +28,18 @@ const WEB_PUSH_VAPID_PUBLIC_KEY: string =
   'BGiiE2mWRDwG6rHdlhpXRxRIA_LbDgeGokwr6qoRY3_AOXzzclRmOBcqTizLwRHkfSbeBj-WrYcNH4wpLTs9NTw'
 
 /**
- * fatesky push API base, under the /xrpc/ path space (atproto service
+ * fatesky push API base, under the /xrpc/ path space (atproto XRPC NSID
  * convention). Override via EXPO_PUBLIC_PUSH_API_BASE for staging.
  */
 const WEB_PUSH_API_BASE: string =
-  process.env.EXPO_PUBLIC_PUSH_API_BASE ||
-  'https://fatesky.hukoubook.com/xrpc/push'
+  process.env.EXPO_PUBLIC_PUSH_API_BASE || 'https://fatesky.hukoubook.com/xrpc'
+
+/**
+ * XRPC endpoints (docs/web-push-backend-requirements.md §3): register and
+ * delete are two distinct NSID paths.
+ */
+const WEB_PUSH_REGISTER_URL = `${WEB_PUSH_API_BASE}/com.hukoubook.fatesky.push.registerSubscription`
+const WEB_PUSH_DELETE_URL = `${WEB_PUSH_API_BASE}/com.hukoubook.fatesky.push.deleteSubscription`
 
 /**
  * Push notification payload sent by the backend (plaintext JSON, encrypted in
@@ -224,7 +230,7 @@ export async function subscribeWebPush({
         applicationServerKey: urlBase64ToUint8Array(WEB_PUSH_VAPID_PUBLIC_KEY),
       })
     }
-    const res = await fetch(`${WEB_PUSH_API_BASE}/subscriptions`, {
+    const res = await fetch(WEB_PUSH_REGISTER_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -267,7 +273,7 @@ export async function unsubscribeWebPush({
   const endpoint = getStoredWebPushEndpoint(did)
   if (!endpoint) return false
   try {
-    const res = await fetch(`${WEB_PUSH_API_BASE}/subscriptions`, {
+    const res = await fetch(WEB_PUSH_DELETE_URL, {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
