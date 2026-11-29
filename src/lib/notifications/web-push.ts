@@ -7,20 +7,23 @@
  * call these unconditionally.
  *
  * SCHEMA MIRROR: `WebPushPayload` below must stay in sync with
- * public/sw-push.js (hand-written vanilla service worker). The authoritative
- * definition is docs/web-push-backend-requirements.md §4 — any schema change
- * must update BOTH files and the doc.
+ * public/sw-push.js (hand-written vanilla service worker). The payload shape
+ * (plaintext JSON, encrypted by the backend per RFC 8291) is: v/did/reason/
+ * uri/url/title/body/avatar/unread — any schema change must update BOTH
+ * files.
  *
- * Backend contract: docs/web-push-backend-requirements.md (fatesky.hukoubook.com).
+ * Backend contract: fatesky.hukoubook.com, reached via the user's PDS proxy
+ * (atproto-proxy, service auth).
  */
+import {type AtpAgent} from '@atproto/api'
+
 import {logger} from '#/logger'
 import {IS_WEB} from '#/env'
 
 /**
  * VAPID public key, injected at build time (trust anchored in the shipped
- * bundle rather than a runtime API call — see PRD v2 Step 2 / threat model).
- * Default: the fatesky production key pair (private key held by the backend,
- * see docs/web-push-backend-requirements.md §2). Override via
+ * bundle rather than a runtime API call). Default: the fatesky production
+ * key pair (private key held by the backend). Override via
  * EXPO_PUBLIC_VAPID_PUBLIC_KEY for staging.
  */
 const WEB_PUSH_VAPID_PUBLIC_KEY: string =
@@ -28,18 +31,64 @@ const WEB_PUSH_VAPID_PUBLIC_KEY: string =
   'BGiiE2mWRDwG6rHdlhpXRxRIA_LbDgeGokwr6qoRY3_AOXzzclRmOBcqTizLwRHkfSbeBj-WrYcNH4wpLTs9NTw'
 
 /**
- * fatesky push API base, under the /xrpc/ path space (atproto XRPC NSID
- * convention). Override via EXPO_PUBLIC_PUSH_API_BASE for staging.
+ * XRPC endpoints: register and delete are two distinct procedures. Like every
+ * other authed XRPC call, they are invoked through the user's PDS (agent
+ * session service), NOT directly against fatesky — the PDS validates the
+ * user's access JWT (with automatic refresh) and forwards the request with
+ * service auth when the `atproto-proxy` header below is set. Direct
+ * Bearer-token calls to fatesky are wrong and must not come back.
  */
-const WEB_PUSH_API_BASE: string =
-  process.env.EXPO_PUBLIC_PUSH_API_BASE || 'https://fatesky.hukoubook.com/xrpc'
+const WEB_PUSH_REGISTER_NSID = 'com.hukoubook.fatesky.push.registerSubscription'
+const WEB_PUSH_DELETE_NSID = 'com.hukoubook.fatesky.push.deleteSubscription'
 
 /**
- * XRPC endpoints (docs/web-push-backend-requirements.md §3): register and
- * delete are two distinct NSID paths.
+ * Proxy target, from fatesky's DID document (did:web:fatesky.hukoubook.com,
+ * service id `#fatesky_notif`, type FateskyNotificationService). Same shape
+ * as BLUESKY_NOTIF_SERVICE_HEADERS / DM_SERVICE_HEADERS in
+ * src/lib/constants.ts.
  */
-const WEB_PUSH_REGISTER_URL = `${WEB_PUSH_API_BASE}/com.hukoubook.fatesky.push.registerSubscription`
-const WEB_PUSH_DELETE_URL = `${WEB_PUSH_API_BASE}/com.hukoubook.fatesky.push.deleteSubscription`
+const FATESKY_NOTIF_PROXY_HEADER = 'did:web:fatesky.hukoubook.com#fatesky_notif'
+
+/**
+ * The AtpAgent's Lexicons only ship with the official Bluesky lexicon bundle,
+ * and XrpcClient.call() throws on NSIDs it doesn't know — so register the two
+ * fatesky push procedures into the agent's lex instance before calling.
+ */
+const WEB_PUSH_LEXICON_DOCS = [
+  {
+    lexicon: 1,
+    id: WEB_PUSH_REGISTER_NSID,
+    defs: {
+      main: {type: 'procedure'},
+    },
+  },
+  {
+    lexicon: 1,
+    id: WEB_PUSH_DELETE_NSID,
+    defs: {
+      main: {type: 'procedure'},
+    },
+  },
+] as const
+
+function ensurePushLexicons(agent: AtpAgent): void {
+  for (const doc of WEB_PUSH_LEXICON_DOCS) {
+    if (!agent.lex.getDef(doc.id)) {
+      try {
+        agent.lex.add(doc)
+      } catch {
+        // Already registered by a concurrent call — fine.
+      }
+    }
+  }
+}
+
+function webPushCallOptions() {
+  return {
+    encoding: 'application/json',
+    headers: {'atproto-proxy': FATESKY_NOTIF_PROXY_HEADER},
+  }
+}
 
 /**
  * Push notification payload sent by the backend (plaintext JSON, encrypted in
@@ -74,7 +123,7 @@ export type WebPushSupport = {
 }
 
 /**
- * Detection order per PRD v2 Step 2. On iOS, the `Notification` interface is
+ * Detection order. On iOS, the `Notification` interface is
  * undefined in a regular Safari tab and `Notification.requestPermission()`
  * throws a ReferenceError (not a rejected promise) — hence every Notification
  * access here is feature-checked, and install state is derived from
@@ -200,14 +249,15 @@ async function getWebPushRegistration(): Promise<ServiceWorkerRegistration | nul
 
 /**
  * Subscribe the browser (if needed) and register the (endpoint, did) mapping
- * with the fatesky push API. Returns true when the mapping is registered.
+ * with the fatesky push API via the user's PDS proxy. Returns true when the
+ * mapping is registered.
  */
 export async function subscribeWebPush({
   did,
-  accessJwt,
+  agent,
 }: {
   did: string
-  accessJwt: string
+  agent: AtpAgent
 }): Promise<boolean> {
   if (!IS_WEB) return false
   const support = getWebPushSupport()
@@ -216,6 +266,7 @@ export async function subscribeWebPush({
     return false
   }
   try {
+    ensurePushLexicons(agent)
     const registration = await getWebPushRegistration()
     if (!registration?.pushManager) {
       logger.debug('web-push: no service worker registration')
@@ -230,20 +281,15 @@ export async function subscribeWebPush({
         applicationServerKey: urlBase64ToUint8Array(WEB_PUSH_VAPID_PUBLIC_KEY),
       })
     }
-    const res = await fetch(WEB_PUSH_REGISTER_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessJwt}`,
-      },
-      body: JSON.stringify({
+    await agent.call(
+      WEB_PUSH_REGISTER_NSID,
+      undefined,
+      {
         platform: 'web',
         subscription: subscription.toJSON(),
-      }),
-    })
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`)
-    }
+      },
+      webPushCallOptions(),
+    )
     setStoredWebPushEndpoint(did, subscription.endpoint)
     logger.debug('web-push: subscribed', {did})
     return true
@@ -254,9 +300,10 @@ export async function subscribeWebPush({
 }
 
 /**
- * Delete this account's (endpoint, did) mapping on the fatesky push API.
+ * Delete this account's (endpoint, did) mapping on the fatesky push API via
+ * the user's PDS proxy.
  *
- * Contract (PRD v2 / requirements doc §3.2): the client NEVER guesses whether
+ * Contract: the client NEVER guesses whether
  * it holds the last mapping — it unsubscribes locally only when the server
  * reports `remainingReferences === 0`. On failure (e.g. expired JWT) the
  * local endpoint record is kept so a later logout can retry; logout is never
@@ -264,36 +311,35 @@ export async function subscribeWebPush({
  */
 export async function unsubscribeWebPush({
   did,
-  accessJwt,
+  agent,
 }: {
   did: string
-  accessJwt: string
+  agent: AtpAgent
 }): Promise<boolean> {
   if (!IS_WEB) return false
   const endpoint = getStoredWebPushEndpoint(did)
   if (!endpoint) return false
   try {
-    const res = await fetch(WEB_PUSH_DELETE_URL, {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessJwt}`,
-      },
-      body: JSON.stringify({endpoint}),
-    })
+    ensurePushLexicons(agent)
     let remainingReferences = 1
-    if (res.ok) {
-      const data = (await res.json().catch(() => null)) as {
-        remainingReferences?: number
-      } | null
+    try {
+      const res = await agent.call(
+        WEB_PUSH_DELETE_NSID,
+        undefined,
+        {endpoint},
+        webPushCallOptions(),
+      )
+      const data = res.data as {remainingReferences?: unknown} | undefined
       if (typeof data?.remainingReferences === 'number') {
         remainingReferences = data.remainingReferences
       }
-    } else if (res.status === 404 || res.status === 410) {
-      // Server no longer knows this endpoint at all.
+    } catch (error) {
+      // Server no longer knows this endpoint at all. Only these statuses are
+      // trusted — a spurious 400 must NOT trigger the browser-level
+      // unsubscribe below (the same endpoint serves other accounts).
+      const status = (error as {status?: number}).status
+      if (status !== 404 && status !== 410) throw error
       remainingReferences = 0
-    } else {
-      throw new Error(`HTTP ${res.status}`)
     }
     if (remainingReferences === 0) {
       const registration = await getWebPushRegistration()
@@ -321,14 +367,19 @@ export async function unsubscribeWebPush({
 
 /**
  * Session-account shaped entry point for logout side effects
- * (src/state/session/reducer.ts). No-op on native and for accounts whose
- * tokens were already cleared.
+ * (src/state/session/reducer.ts). Deletes the web push mapping for every
+ * resumed agent (keyed by its session did). No-op on native and when no
+ * sessions could be resumed — the local endpoint records are kept either way.
  */
-export async function unsubscribeWebPushForSessionAccount(account?: {
-  did?: string
-  accessJwt?: string
-}): Promise<void> {
+export async function unsubscribeWebPushForSessionAgents(
+  agents: AtpAgent[],
+): Promise<void> {
   if (!IS_WEB) return
-  if (!account?.did || !account.accessJwt) return
-  await unsubscribeWebPush({did: account.did, accessJwt: account.accessJwt})
+  await Promise.allSettled(
+    agents.map(async agent => {
+      const did = agent.session?.did
+      if (!did) return
+      await unsubscribeWebPush({did, agent})
+    }),
+  )
 }

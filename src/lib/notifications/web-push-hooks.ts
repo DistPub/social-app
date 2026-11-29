@@ -35,10 +35,9 @@ export function useAutoRegisterWebPush() {
     if (!getWebPushSupport().supported) return
     if (getWebPushPermissionState() !== 'granted') return
     if (getStoredWebPushEndpoint(did)) return
-    const accessJwt =
-      currentAccount.accessJwt ?? agent.session?.accessJwt ?? undefined
-    if (!accessJwt) return
-    void subscribeWebPush({did, accessJwt})
+    // Auth is handled by the agent (session manager, auto-refresh): the
+    // register call goes through the PDS proxy like any other XRPC call.
+    void subscribeWebPush({did, agent})
   }, [currentAccount, agent])
 }
 
@@ -76,15 +75,14 @@ export function useWebPushSettings() {
 
   async function toggle() {
     const did = currentAccount?.did
-    const accessJwt = agent.session?.accessJwt
-    if (!IS_WEB || busy || !did || !accessJwt || !support.supported) return
+    if (!IS_WEB || busy || !did || !support.supported) return
     setBusy(true)
     try {
       if (enabled) {
         // User intent is off: flip the switch immediately; server-side
         // mapping cleanup is best-effort (no-op + log when nothing was
         // registered).
-        await unsubscribeWebPush({did, accessJwt})
+        await unsubscribeWebPush({did, agent})
         setEnabled(false)
       } else {
         if (getWebPushPermissionState() !== 'granted') {
@@ -96,7 +94,7 @@ export function useWebPushSettings() {
         // while the backend is rolling out) and is retried by
         // useAutoRegisterWebPush on the next mount / account switch.
         setEnabled(true)
-        await subscribeWebPush({did, accessJwt})
+        await subscribeWebPush({did, agent})
       }
     } finally {
       setBusy(false)

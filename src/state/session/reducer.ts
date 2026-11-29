@@ -2,7 +2,7 @@ import {type AtpAgent, type AtpSessionEvent} from '@atproto/api'
 
 import {unregisterPushToken} from '#/lib/notifications/notifications'
 import {logger} from '#/lib/notifications/util'
-import {unsubscribeWebPushForSessionAccount} from '#/lib/notifications/web-push'
+import {unsubscribeWebPushForSessionAgents} from '#/lib/notifications/web-push'
 import {createPublicAgent} from './agent'
 import {wrapSessionReducerForLogging} from './logging'
 import {type SessionAccount} from './types'
@@ -145,11 +145,15 @@ let reducer = (state: State, action: Action): State => {
       // side effect
       const account = state.accounts.find(a => a.did === accountDid)
       if (account) {
-        // Web push: delete this account's (endpoint, did) mapping. No-op on
-        // native; on failure the local record is kept and logout proceeds.
-        void unsubscribeWebPushForSessionAccount(account)
+        // Native + web push: unregister the device token and delete the web
+        // push (endpoint, did) mapping via the account's own resumed agent
+        // (PDS proxy + auto-refresh). No-op on native/web respectively; on
+        // failure the local web push record is kept and removal proceeds.
         createTemporaryAgentsAndResume([account])
-          .then(agents => unregisterPushToken(agents))
+          .then(async agents => {
+            await unregisterPushToken(agents)
+            await unsubscribeWebPushForSessionAgents(agents)
+          })
           .then(() =>
             logger.debug('Push token unregistered', {did: accountDid}),
           )
@@ -176,11 +180,15 @@ let reducer = (state: State, action: Action): State => {
       // side effect
       const account = state.accounts.find(a => a.did === accountDid)
       if (account && accountDid) {
-        // Web push: delete this account's (endpoint, did) mapping. No-op on
-        // native; on failure the local record is kept and logout proceeds.
-        void unsubscribeWebPushForSessionAccount(account)
+        // Native + web push: unregister the device token and delete the web
+        // push (endpoint, did) mapping via the account's own resumed agent
+        // (PDS proxy + auto-refresh). No-op on native/web respectively; on
+        // failure the local web push record is kept and logout proceeds.
         createTemporaryAgentsAndResume([account])
-          .then(agents => unregisterPushToken(agents))
+          .then(async agents => {
+            await unregisterPushToken(agents)
+            await unsubscribeWebPushForSessionAgents(agents)
+          })
           .then(() =>
             logger.debug('Push token unregistered', {did: accountDid}),
           )
@@ -207,13 +215,15 @@ let reducer = (state: State, action: Action): State => {
       }
     }
     case 'logged-out-every-account': {
-      // Web push: delete every account's (endpoint, did) mapping. No-op on
-      // native; on failure the local records are kept and logout proceeds.
-      for (const account of state.accounts) {
-        void unsubscribeWebPushForSessionAccount(account)
-      }
+      // Native + web push: unregister device tokens and delete every
+      // account's web push (endpoint, did) mapping via resumed agents (PDS
+      // proxy + auto-refresh). No-op on native/web respectively; on failure
+      // the local web push records are kept and logout proceeds.
       createTemporaryAgentsAndResume(state.accounts)
-        .then(agents => unregisterPushToken(agents))
+        .then(async agents => {
+          await unregisterPushToken(agents)
+          await unsubscribeWebPushForSessionAgents(agents)
+        })
         .then(() => logger.debug('Push token unregistered'))
         .catch(err => {
           logger.error('Failed to unregister push token', {

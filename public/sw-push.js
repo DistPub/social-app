@@ -5,15 +5,13 @@
 // go through the bundler, so no `#/` aliases and no npm imports.
 //
 // SCHEMA MIRROR: the push payload parsed here must stay in sync with
-// src/lib/notifications/web-push.ts. The authoritative definition is
-// docs/web-push-backend-requirements.md §4 — any schema change must update
-// BOTH files and the doc.
+// src/lib/notifications/web-push.ts (`WebPushPayload`) — any schema change
+// must update BOTH files.
 //
 // i18n constraint: this SW cannot run the app's lingui runtime, so there are
 // NO user-visible strings here. title/body always come from the backend
 // payload; a payload missing them is a backend contract violation and the
-// notification is dropped (backend must never send silent pushes — see the
-// requirements doc §4 hard constraint (b)).
+// notification is dropped (backend must never send silent pushes).
 
 var NOTIF_ICON = '/192.png'
 // NOTE: /192.png is NOT precached (scripts/generate-sw.mjs globIgnores
