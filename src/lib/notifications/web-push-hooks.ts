@@ -91,8 +91,12 @@ export function useWebPushSettings() {
           const result = await requestWebPushPermission()
           if (result !== 'granted') return
         }
-        const ok = await subscribeWebPush({did, accessJwt})
-        if (ok) setEnabled(true)
+        // The switch reflects the user's grant, not the server round-trip:
+        // flip it immediately. Registration is best-effort (it can fail
+        // while the backend is rolling out) and is retried by
+        // useAutoRegisterWebPush on the next mount / account switch.
+        setEnabled(true)
+        await subscribeWebPush({did, accessJwt})
       }
     } finally {
       setBusy(false)
