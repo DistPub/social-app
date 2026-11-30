@@ -25,6 +25,10 @@ import {
   syncDmePushSettings,
 } from '#/lib/dme-embed/dmePushSettingsSync'
 import {
+  getDmePushVerifyNonce,
+  saveDmePushTitles,
+} from '#/lib/dme-embed/dmePushTitles'
+import {
   consumeDmeShare,
   registerDmeShareFlushHandler,
   setDmeShareBridgeReady,
@@ -570,6 +574,36 @@ export function useDmeEmbedBridge(
               vapidPublicKey: p.vapidPublicKey,
             })
             sendToDme(DME_MSG.PUSH_SUBSCRIPTION, result)
+          }
+          break
+        }
+        case DME_MSG.PUSH_TITLES: {
+          // DME → fatesky: full rewrite of the token→conversation-title map
+          // (r8.9 parity for embed mode — the SW can only read THIS origin's
+          // IndexedDB, so dme delegates the map here the same way it
+          // delegates STORAGE_* / BLOB_*).
+          const p = event.data.payload as {titles?: unknown} | null
+          if (p && typeof p.titles === 'object' && p.titles !== null) {
+            await saveDmePushTitles(p.titles as Record<string, unknown>)
+          }
+          break
+        }
+        case DME_MSG.PUSH_VERIFY_LOAD: {
+          // DME → fatesky: pull the verify nonce the SW persisted before
+          // relaying (r8.5 parity — covers a verify push that landed while
+          // no page client was open). Not cleared on read: dme's
+          // verify-nonce-cache dedupes repeats, and keeping it makes a lost
+          // reply recoverable on the next assembly.
+          const p = event.data.payload as {requestId?: unknown} | null
+          if (
+            typeof p?.requestId === 'number' &&
+            Number.isFinite(p.requestId)
+          ) {
+            const nonce = await getDmePushVerifyNonce()
+            sendToDme(DME_MSG.PUSH_VERIFY_DATA, {
+              requestId: p.requestId,
+              nonce,
+            })
           }
           break
         }

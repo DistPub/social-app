@@ -50,6 +50,9 @@ export const DME_MSG = {
   PUSH_WAKE: 'DME_PUSH_WAKE', // fatesky → DME：SW 唤醒转发（原始 push payload，零内容）
   PUSH_SUBSCRIPTION_CHANGED: 'DME_PUSH_SUBSCRIPTION_CHANGED', // fatesky → DME：订阅轮换，扁平 PushSubscriptionJSON | null
   PUSH_SETTINGS: 'DME_PUSH_SETTINGS', // fatesky → DME：主开关单向同步 {enabled}
+  PUSH_TITLES: 'DME_PUSH_TITLES', // DME → fatesky：全量重写 token→会话标题映射 {titles}（委托存入 fatesky origin IndexedDB，供 fatesky SW 渲染会话名；对齐 dme standalone r8.9）
+  PUSH_VERIFY_LOAD: 'DME_PUSH_VERIFY_LOAD', // DME → fatesky：拉取 SW 落盘的 verify nonce {requestId}（对齐 standalone r8.5，nonce 不丢）
+  PUSH_VERIFY_DATA: 'DME_PUSH_VERIFY_DATA', // fatesky → DME：{requestId, nonce: string|null}；不清除，dme 侧 verify-nonce-cache 去重使重复拉取无副作用
 } as const
 
 /**

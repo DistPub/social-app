@@ -35,21 +35,119 @@ var NOTIF_ICON = '/192.png'
 // (mirror of DME_PUSH_DEEPLINK_PATH in src/lib/dme-embed/dmePush.ts).
 var DME_DEEPLINK = '/messages'
 
+// Fallback notification title when the token→title map misses. Not
+// localized on purpose (product decision).
+var DME_FALLBACK_TITLE = '私信'
+
 // Simple zh/en copy for zero-content payloads. No lingui in the SW.
 function localText() {
   var lang = (navigator.language || 'en').toLowerCase()
   if (lang.indexOf('zh') === 0) {
     return {
+      zh: true,
       wake: '你有新消息',
       verify: '推送已开启',
       fallback: '你有一条新通知',
     }
   }
   return {
+    zh: false,
     wake: 'You have a new message',
     verify: 'Push notifications enabled',
     fallback: 'You have a new notification',
   }
+}
+
+// r8.9 parity (delegated storage), with product tweaks: wake payload carries
+// the matched wake token ({"t":"w","k":<token>}); look up the token→title map
+// in THIS origin's IndexedDB — the dme embed saves it here over the bridge
+// (DME_PUSH_TITLES → dmePushTitles.ts), because an SW can only read
+// same-origin IDB. Titles arrive PRE-FIXED from dme ([私聊]xxx / [群聊]xxx);
+// fatesky renders them verbatim. Match miss (map not ready / token rotated /
+// IDB down) falls back to 「私信」.
+function dmeIdbGetTitle(token) {
+  return new Promise(function (resolve) {
+    if (!token) {
+      resolve(null)
+      return
+    }
+    try {
+      var req = indexedDB.open('dme-push-titles', 1)
+      req.onsuccess = function () {
+        var db = req.result
+        try {
+          var tx = db.transaction('titles', 'readonly')
+          var get = tx.objectStore('titles').get(token)
+          get.onsuccess = function () {
+            db.close()
+            var v = get.result
+            resolve(typeof v === 'string' && v ? v : null)
+          }
+          get.onerror = function () {
+            db.close()
+            resolve(null)
+          }
+        } catch (e) {
+          try {
+            db.close()
+          } catch (e2) {}
+          resolve(null)
+        }
+      }
+      req.onerror = function () {
+        resolve(null)
+      }
+    } catch (e) {
+      resolve(null)
+    }
+  })
+}
+
+// r8.5 parity (delegated storage): store the verify nonce in THIS origin's
+// IndexedDB BEFORE relaying, so a verify push that lands while no page client
+// is open (iOS cold start) is not lost — the dme embed pulls it over the
+// bridge (DME_PUSH_VERIFY_LOAD) once assembled; its nonce cache dedupes.
+function dmeIdbStoreNonce(nonce) {
+  return new Promise(function (resolve) {
+    try {
+      var req = indexedDB.open('dme-push-verify', 1)
+      req.onupgradeneeded = function () {
+        var db = req.result
+        if (!db.objectStoreNames.contains('nonces')) {
+          db.createObjectStore('nonces')
+        }
+      }
+      req.onsuccess = function () {
+        var db = req.result
+        try {
+          var tx = db.transaction('nonces', 'readwrite')
+          tx.objectStore('nonces').put(nonce, 'latest')
+          tx.oncomplete = function () {
+            db.close()
+            resolve()
+          }
+          tx.onerror = function () {
+            db.close()
+            resolve()
+          }
+          tx.onabort = function () {
+            db.close()
+            resolve()
+          }
+        } catch (e) {
+          try {
+            db.close()
+          } catch (e2) {}
+          resolve()
+        }
+      }
+      req.onerror = function () {
+        resolve()
+      }
+    } catch (e) {
+      resolve()
+    }
+  })
 }
 
 function isValidPayload(p) {
@@ -71,20 +169,41 @@ function isValidPayload(p) {
 function handleDmePush(event, payload) {
   var text = localText()
   var isVerify = payload.t === 'v'
-  var show = self.registration.showNotification('fatesky', {
-    body: isVerify ? text.verify : text.wake,
-    icon: NOTIF_ICON,
-    tag: isVerify ? 'dme-verify' : 'dme-wake',
-    data: {url: DME_DEEPLINK},
-  })
-  var relay = self.clients
-    .matchAll({type: 'window', includeUncontrolled: true})
-    .then(function (clientList) {
-      for (var i = 0; i < clientList.length; i++) {
-        clientList[i].postMessage({type: 'DME_PUSH_WAKE', payload: payload})
+  event.waitUntil(
+    (async function () {
+      // r8.9 parity (delegated): title = pre-fixed conversation name from the
+      // token map (payload.k → dmeIdbGetTitle), fallback 「私信」.
+      var matchedTitle =
+        !isVerify && typeof payload.k === 'string'
+          ? await dmeIdbGetTitle(payload.k)
+          : null
+      var title = matchedTitle || DME_FALLBACK_TITLE
+      var show = self.registration.showNotification(title, {
+        body: isVerify ? text.verify : text.wake,
+        icon: NOTIF_ICON,
+        tag: isVerify ? 'dme-verify' : 'dme-wake',
+        // r8.6 parity with dme's dme-push-sw.js: a fixed tag silently REPLACES
+        // the previous notification in the notification center (no sound, no
+        // banner) — every new wake must re-alert. verify replaces silently.
+        renotify: !isVerify,
+        data: {url: DME_DEEPLINK},
+      })
+      // r8.5 parity: persist the verify nonce before relaying so a verify
+      // that lands with no page open is never lost (dme pulls it over the
+      // bridge after assembly).
+      if (isVerify && typeof payload.n === 'string' && payload.n) {
+        await dmeIdbStoreNonce(payload.n)
       }
-    })
-  event.waitUntil(Promise.all([show, relay]))
+      var relay = self.clients
+        .matchAll({type: 'window', includeUncontrolled: true})
+        .then(function (clientList) {
+          for (var i = 0; i < clientList.length; i++) {
+            clientList[i].postMessage({type: 'DME_PUSH_WAKE', payload: payload})
+          }
+        })
+      await Promise.all([show, relay])
+    })(),
+  )
 }
 
 self.addEventListener('push', function (event) {
