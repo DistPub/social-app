@@ -7,6 +7,7 @@ import {CommonActions, useNavigation} from '@react-navigation/native'
 import {RemoveScrollBar} from 'react-remove-scroll-bar'
 
 import {DME_MSG} from '#/lib/dme-embed/constants'
+import {removeDidFromDmePushReferences} from '#/lib/dme-embed/dmePushRefcount'
 import {clearDmeStorage} from '#/lib/dme-embed/dmeStorage'
 import {sendToDme} from '#/lib/dme-embed/useDmeEmbedBridge'
 import {useDmeTokenProvider} from '#/lib/dme-embed/useDmeTokenProvider'
@@ -151,13 +152,31 @@ function ShellInner() {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
     const handler = (event: MessageEvent) => {
-      const data = event.data as {type?: string; uri?: string} | undefined
+      const data = event.data as
+        {type?: string; uri?: string; payload?: unknown} | undefined
       if (
         data?.type === 'fatesky-web-push-navigate' &&
         typeof data.uri === 'string'
       ) {
         const [name, params] = router.matchPath(data.uri)
         navigator.dispatch(CommonActions.navigate(name, params))
+        return
+      }
+      // Service worker → page → iframe relay for the embedded DME chat (the
+      // SW cannot postMessage the cross-origin frame directly). Bare
+      // envelopes from public/sw-push.js are re-wrapped into the dme-embed
+      // protocol here. The iframe is keep-mounted, so this works from any
+      // route (PRD Step 4).
+      if (data?.type === 'DME_PUSH_WAKE') {
+        // Raw zero-content wake/verify payload, forwarded unchanged.
+        sendToDme(DME_MSG.PUSH_WAKE, data.payload)
+        return
+      }
+      if (data?.type === 'DME_PUSH_SUBSCRIPTION_CHANGED') {
+        // Flat PushSubscriptionJSON | null (protocol deviation confirmed in
+        // the PRD — dme's bridge reads the flat shape).
+        sendToDme(DME_MSG.PUSH_SUBSCRIPTION_CHANGED, data.payload ?? null)
+        return
       }
     }
     navigator.serviceWorker.addEventListener('message', handler)
@@ -222,6 +241,10 @@ function ShellInner() {
     for (const did of prevDids) {
       if (!currDids.has(did)) {
         clearDmeStorage(did)
+        // Also drop the removed account's shared-subscription reference so a
+        // stale did can never permanently block a legit browser-level
+        // unsubscribe (PRD Step 2.1).
+        removeDidFromDmePushReferences(did)
       }
     }
     prevAccountsRef.current = accounts

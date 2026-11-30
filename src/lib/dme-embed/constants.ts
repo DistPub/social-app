@@ -42,6 +42,14 @@ export const DME_MSG = {
   BLOB_GET: 'DME_BLOB_GET', // DME → fatesky：请求一个文件的字节 {requestId, fileId}
   BLOB_DATA: 'DME_BLOB_DATA', // fatesky → DME：BLOB_GET 的响应 {requestId, value(base64)|null, mimeType}
   BLOB_REMOVE: 'DME_BLOB_REMOVE', // DME → fatesky：删除一个文件的字节 {fileId}
+  // —— Web Push 委托（fatesky 代持浏览器订阅；PRD: .workbuddy/plan/prd-dme-web-push.md）——
+  PUSH_SUBSCRIBE: 'DME_PUSH_SUBSCRIBE', // DME → fatesky：委托订阅 {did, requestId, vapidPublicKey}
+  PUSH_SUBSCRIPTION: 'DME_PUSH_SUBSCRIPTION', // fatesky → DME：订阅结果 {did, requestId, subscription|null, error?}
+  PUSH_UNSUBSCRIBE: 'DME_PUSH_UNSUBSCRIBE', // DME → fatesky：委托退订 {did, requestId, endpoint}
+  PUSH_UNSUBSCRIBED: 'DME_PUSH_UNSUBSCRIBED', // fatesky → DME：退订回执 {did, requestId}
+  PUSH_WAKE: 'DME_PUSH_WAKE', // fatesky → DME：SW 唤醒转发（原始 push payload，零内容）
+  PUSH_SUBSCRIPTION_CHANGED: 'DME_PUSH_SUBSCRIPTION_CHANGED', // fatesky → DME：订阅轮换，扁平 PushSubscriptionJSON | null
+  PUSH_SETTINGS: 'DME_PUSH_SETTINGS', // fatesky → DME：主开关单向同步 {enabled}
 } as const
 
 /**

@@ -1,0 +1,87 @@
+/**
+ * Module-level single-slot buffer for the fatesky → DME push main-switch
+ * sync (`DME_PUSH_SETTINGS {enabled}`).
+ *
+ * Mirrors the dmeShare.ts pattern: the value is buffered here and flushed by
+ * the bridge (which owns `sendToDme` + `getToken`) once the embed is
+ * authenticated. The AUTHORITATIVE persistence is web-push.ts's per-DID
+ * `web-push-enabled:<did>` preference — this module only carries the
+ * DELIVERY of the latest value, it never stores a second (forkable) copy of
+ * the desired state (PRD Step 6.2).
+ *
+ * Delivery contract: `sendToDme` returning true only means the browser
+ * accepted the postMessage — the DME side re-asserts via its own pending
+ * replay + our handshake reconcile on every token delivery. No ACK protocol.
+ */
+
+export type DmePushSettingsIntent = {
+  enabled: boolean
+  did: string
+}
+
+let pending: DmePushSettingsIntent | null = null
+
+/**
+ * Whether the embed has completed its handshake (token delivered) and is
+ * therefore listening for `DME_PUSH_SETTINGS`.
+ */
+let bridgeReady = false
+
+/**
+ * The flush routine, supplied by the bridge. Registered on mount, nulled on
+ * unmount so a stale frame can never be messaged.
+ */
+let flushHandler: (() => void) | null = null
+
+/**
+ * Record the latest main-switch intent for `did` and try to flush it
+ * immediately. Only the newest intent survives (single slot).
+ */
+export function syncDmePushSettings(enabled: boolean, did: string): void {
+  pending = {enabled, did}
+  if (bridgeReady) {
+    flushHandler?.()
+  }
+}
+
+/**
+ * Called by the bridge when the embed transitions into/out of the
+ * authenticated state. On becoming ready, any pending intent is flushed.
+ */
+export function setDmePushSettingsBridgeReady(ready: boolean): void {
+  bridgeReady = ready
+  if (ready) {
+    flushHandler?.()
+  }
+}
+
+/**
+ * Register (or clear, with `null`) the flush routine owned by the bridge.
+ */
+export function registerDmePushSettingsFlushHandler(
+  handler: (() => void) | null,
+): void {
+  flushHandler = handler
+}
+
+/**
+ * Peek at the pending intent WITHOUT clearing it. Returns null when nothing
+ * is pending or when the intent belongs to a DIFFERENT did than the one
+ * currently holding the token — an intent is never delivered cross-account.
+ */
+export function peekDmePushSettingsForDid(
+  did: string | null | undefined,
+): DmePushSettingsIntent | null {
+  if (!pending || !did || pending.did !== did) return null
+  return pending
+}
+
+/**
+ * Clear the pending intent, but only if it is still the exact intent the
+ * caller peeked at (a newer intent may have replaced it mid-send).
+ */
+export function clearDmePushSettings(intent: DmePushSettingsIntent): void {
+  if (pending === intent) {
+    pending = null
+  }
+}

@@ -17,6 +17,7 @@
  */
 import {type AtpAgent} from '@atproto/api'
 
+import {hasDmePushReferences} from '#/lib/dme-embed/dmePushRefcount'
 import {logger} from '#/logger'
 import {IS_WEB} from '#/env'
 
@@ -25,8 +26,13 @@ import {IS_WEB} from '#/env'
  * bundle rather than a runtime API call). Default: the fatesky production
  * key pair (private key held by the backend). Override via
  * EXPO_PUBLIC_VAPID_PUBLIC_KEY for staging.
+ *
+ * Exported for the DME delegation path (dmePush.ts): DME must send back the
+ * SAME key it got from its AppView, and the two backends share one VAPID key
+ * pair — a mismatch is a hard `unsupported` (subscriptions are
+ * cryptographically bound to the applicationServerKey).
  */
-const WEB_PUSH_VAPID_PUBLIC_KEY: string =
+export const WEB_PUSH_VAPID_PUBLIC_KEY: string =
   process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY ||
   'BGiiE2mWRDwG6rHdlhpXRxRIA_LbDgeGokwr6qoRY3_AOXzzclRmOBcqTizLwRHkfSbeBj-WrYcNH4wpLTs9NTw'
 
@@ -227,7 +233,101 @@ function clearStoredWebPushEndpoint(did: string): void {
   }
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
+/**
+ * Whether ANY fatesky account still maps to `endpoint` in localStorage
+ * (`web-push-endpoint:*`). Consulted by BOTH shared-subscription unsubscribe
+ * guards (fatesky's own unsubscribe below, and DME's delegated unsubscribe in
+ * dmePush.ts) before killing the browser-level subscription.
+ */
+export function hasWebPushEndpointMapping(endpoint: string): boolean {
+  if (!IS_WEB || !endpoint) return false
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && key.startsWith(ENDPOINT_KEY_PREFIX)) {
+        if (localStorage.getItem(key) === endpoint) return true
+      }
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+/*
+ * Per-DID main-switch preference (localStorage, `web-push-enabled:<did>`).
+ * Browser notification permission CANNOT be revoked by the page, so a plain
+ * "granted" must not be read as ON once the user explicitly turned the switch
+ * OFF — otherwise remounts/account switches would silently flip OFF back ON
+ * and auto re-register. No record = legacy behavior: granted counts as ON.
+ */
+const ENABLED_KEY_PREFIX = 'web-push-enabled:'
+
+function enabledKey(did: string): string {
+  return `${ENABLED_KEY_PREFIX}${did}`
+}
+
+/** `null` = no explicit record (legacy: permission granted ⇒ ON). */
+export function getStoredWebPushEnabled(did: string): boolean | null {
+  if (!IS_WEB) return null
+  try {
+    const raw = localStorage.getItem(enabledKey(did))
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function setStoredWebPushEnabled(did: string, enabled: boolean): void {
+  if (!IS_WEB) return
+  try {
+    localStorage.setItem(enabledKey(did), enabled ? 'true' : 'false')
+  } catch {
+    // Best effort.
+  }
+}
+
+/**
+ * Effective main-switch state for a did: supported + permission granted +
+ * the per-DID preference not explicitly OFF. This is what the settings
+ * screen renders and what gets synced to the embedded DME chat
+ * (dmePushSettingsSync / useDmeEmbedBridge handshake reconcile).
+ */
+export function isWebPushEffectivelyEnabled(did: string): boolean {
+  if (!IS_WEB) return false
+  if (!getWebPushSupport().supported) return false
+  if (getWebPushPermissionState() !== 'granted') return false
+  return getStoredWebPushEnabled(did) !== false
+}
+
+/*
+ * Per-DID operation serialization (PRD Step 6.1, review MUST). Auto-register
+ * may already be in flight while the user flips the switch OFF — the local
+ * endpoint record is only written after the register round-trip, so OFF
+ * would otherwise return early and the in-flight ON would land afterwards,
+ * resurrecting the mapping. Queueing per did makes an OFF queued behind an
+ * in-flight ON observe (and delete) the freshly written mapping. UI state
+ * and the DME sync fire OUTSIDE the queue, immediately.
+ */
+const webPushOpQueues = new Map<string, Promise<unknown>>()
+
+function enqueueWebPushOp<T>(did: string, op: () => Promise<T>): Promise<T> {
+  const previous = webPushOpQueues.get(did) ?? Promise.resolve()
+  const next = previous.then(op, op)
+  // Keep the stored chain settled so it can never reject unhandled.
+  webPushOpQueues.set(
+    did,
+    next.then(
+      () => undefined,
+      () => undefined,
+    ),
+  )
+  return next
+}
+
+export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
   const rawData = window.atob(base64)
@@ -238,7 +338,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return output
 }
 
-async function getWebPushRegistration(): Promise<ServiceWorkerRegistration | null> {
+export async function getWebPushRegistration(): Promise<ServiceWorkerRegistration | null> {
   if (!IS_WEB || !('serviceWorker' in navigator)) return null
   try {
     return (await navigator.serviceWorker.getRegistration('/')) ?? null
@@ -251,6 +351,9 @@ async function getWebPushRegistration(): Promise<ServiceWorkerRegistration | nul
  * Subscribe the browser (if needed) and register the (endpoint, did) mapping
  * with the fatesky push API via the user's PDS proxy. Returns true when the
  * mapping is registered.
+ *
+ * Serialized per did (see `enqueueWebPushOp`): an OFF queued behind an
+ * in-flight ON must observe and delete the freshly written mapping.
  */
 export async function subscribeWebPush({
   did,
@@ -260,6 +363,22 @@ export async function subscribeWebPush({
   agent: AtpAgent
 }): Promise<boolean> {
   if (!IS_WEB) return false
+  return enqueueWebPushOp(did, () => subscribeWebPushInner({did, agent}))
+}
+
+async function subscribeWebPushInner({
+  did,
+  agent,
+}: {
+  did: string
+  agent: AtpAgent
+}): Promise<boolean> {
+  // Queue-acquired re-check (PRD 6.1 MUST): an explicit OFF recorded while
+  // this op waited in the queue wins over the queued ON.
+  if (getStoredWebPushEnabled(did) === false) {
+    logger.debug('web-push: subscribe skipped, main switch OFF', {did})
+    return false
+  }
   const support = getWebPushSupport()
   if (!support.supported) {
     logger.debug('web-push: subscribe skipped', {reason: support.reason})
@@ -308,6 +427,8 @@ export async function subscribeWebPush({
  * reports `remainingReferences === 0`. On failure (e.g. expired JWT) the
  * local endpoint record is kept so a later logout can retry; logout is never
  * blocked by this.
+ *
+ * Serialized per did (see `enqueueWebPushOp`) with `subscribeWebPush`.
  */
 export async function unsubscribeWebPush({
   did,
@@ -317,6 +438,16 @@ export async function unsubscribeWebPush({
   agent: AtpAgent
 }): Promise<boolean> {
   if (!IS_WEB) return false
+  return enqueueWebPushOp(did, () => unsubscribeWebPushInner({did, agent}))
+}
+
+async function unsubscribeWebPushInner({
+  did,
+  agent,
+}: {
+  did: string
+  agent: AtpAgent
+}): Promise<boolean> {
   const endpoint = getStoredWebPushEndpoint(did)
   if (!endpoint) return false
   try {
@@ -345,7 +476,20 @@ export async function unsubscribeWebPush({
       const registration = await getWebPushRegistration()
       const subscription = await registration?.pushManager?.getSubscription()
       if (subscription && subscription.endpoint === endpoint) {
-        await subscription.unsubscribe()
+        // Shared-subscription guard (PRD Step 2.3): the embedded DME chat may
+        // still rely on this same endpoint. Never kill the browser-level
+        // subscription out from under it — the server-side mapping deletion
+        // and the local record cleanup below proceed regardless, and DME's
+        // own delegated unsubscribe will perform the final teardown once its
+        // references are gone too.
+        if (hasDmePushReferences(endpoint)) {
+          logger.debug(
+            'web-push: kept browser subscription, DME still references it',
+            {did, endpoint},
+          )
+        } else {
+          await subscription.unsubscribe()
+        }
       }
     }
     clearStoredWebPushEndpoint(did)

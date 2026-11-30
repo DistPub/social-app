@@ -14,6 +14,17 @@ import {
   setDmeBlob,
 } from '#/lib/dme-embed/dmeBlobStorage'
 import {
+  handleDmePushSubscribe,
+  handleDmePushUnsubscribe,
+} from '#/lib/dme-embed/dmePush'
+import {
+  clearDmePushSettings,
+  peekDmePushSettingsForDid,
+  registerDmePushSettingsFlushHandler,
+  setDmePushSettingsBridgeReady,
+  syncDmePushSettings,
+} from '#/lib/dme-embed/dmePushSettingsSync'
+import {
   consumeDmeShare,
   registerDmeShareFlushHandler,
   setDmeShareBridgeReady,
@@ -29,6 +40,7 @@ import {
   removeDmeStorageItem,
   setDmeStorageItem,
 } from '#/lib/dme-embed/dmeStorage'
+import {isWebPushEffectivelyEnabled} from '#/lib/notifications/web-push'
 import {reportDmeActionNeeded} from '#/state/dme/useDmeActionNeeded'
 import {reportDmeUnread} from '#/state/dme/useDmeUnreadCount'
 
@@ -273,6 +285,13 @@ function deliverToken(
   // Same for any pending DME_START_CHAT intent (buffered before the handshake
   // completed): flush it now that the embed is authenticated and listening.
   setDmeStartChatBridgeReady(true)
+  // Push settings handshake reconcile (PRD 6.2): mark the bridge ready, then
+  // read the effective main switch for THIS did and (re)send it — ON and OFF
+  // are both sent. The embed may have missed an earlier sync while its push
+  // stack was still assembling; every handshake re-asserts the current value
+  // as the second reconciliation layer (no ACK protocol).
+  setDmePushSettingsBridgeReady(true)
+  syncDmePushSettings(isWebPushEffectivelyEnabled(token.did), token.did)
   sendToDme(DME_MSG.PING)
   return true
 }
@@ -530,6 +549,53 @@ export function useDmeEmbedBridge(
           }
           break
         }
+        case DME_MSG.PUSH_SUBSCRIBE: {
+          // DME → fatesky: delegate a push subscription. Refcount is a
+          // cross-account ledger — the message's explicit did is used as-is,
+          // NOT implicitly derived from the current token.
+          const p = event.data.payload as {
+            did?: unknown
+            requestId?: unknown
+            vapidPublicKey?: unknown
+          } | null
+          if (
+            typeof p?.did === 'string' &&
+            typeof p?.requestId === 'number' &&
+            Number.isFinite(p.requestId) &&
+            typeof p?.vapidPublicKey === 'string'
+          ) {
+            const result = await handleDmePushSubscribe({
+              did: p.did,
+              requestId: p.requestId,
+              vapidPublicKey: p.vapidPublicKey,
+            })
+            sendToDme(DME_MSG.PUSH_SUBSCRIPTION, result)
+          }
+          break
+        }
+        case DME_MSG.PUSH_UNSUBSCRIBE: {
+          // DME → fatesky: release this did's shared-subscription reference.
+          // The ack is unconditional; the guard inside decides whether the
+          // browser-level subscription is actually torn down.
+          const p = event.data.payload as {
+            did?: unknown
+            requestId?: unknown
+            endpoint?: unknown
+          } | null
+          if (
+            typeof p?.did === 'string' &&
+            typeof p?.requestId === 'number' &&
+            Number.isFinite(p.requestId) &&
+            typeof p?.endpoint === 'string'
+          ) {
+            await handleDmePushUnsubscribe({did: p.did, endpoint: p.endpoint})
+            sendToDme(DME_MSG.PUSH_UNSUBSCRIBED, {
+              did: p.did,
+              requestId: p.requestId,
+            })
+          }
+          break
+        }
       }
     }
 
@@ -603,6 +669,22 @@ export function useDmeEmbedBridge(
     }
   })
 
+  // Flush routine for the push-settings sync. Lives inside the hook because
+  // it needs `getToken` (via optionsRef) to enforce the no-cross-account
+  // delivery rule; registered with the module-level store (dmePushSettingsSync)
+  // while mounted. Sends only when the buffered intent belongs to the did
+  // currently holding the token; clears the slot ONLY after sendToDme
+  // reported an actual postMessage, so a failed send is retried later
+  // (ready event / keepalive tick) instead of being lost.
+  const flushDmePushSettings = () => {
+    const token = optionsRef.current.getToken()
+    const intent = peekDmePushSettingsForDid(token?.did)
+    if (!intent) return
+    if (sendToDme(DME_MSG.PUSH_SETTINGS, {enabled: intent.enabled})) {
+      clearDmePushSettings(intent)
+    }
+  }
+
   // Keepalive. Only while the embed is authenticated ('ready'/'active'):
   // ping on an interval, count consecutive unanswered pings, and degrade to
   // 'degraded' on the (MAX_MISS + 1)th tick. Rule: 3 consecutive pings
@@ -624,6 +706,10 @@ export function useDmeEmbedBridge(
       }
       missesRef.current += 1
       sendToDme(DME_MSG.PING)
+      // Retry any unsent push-settings sync while the embed is listening
+      // (PRD 6.2: keepalive tick is the retry path for a slot whose send
+      // failed after the handshake).
+      flushDmePushSettings()
     }, DME_KEEPALIVE_INTERVAL_MS)
     return () => {
       window.clearInterval(interval)
@@ -675,19 +761,23 @@ export function useDmeEmbedBridge(
     }
   }, [])
 
-  // Register the share/start-chat flush routines with their module-level
-  // stores while mounted, so a `requestDmeShare` / `requestDmeStartChat` from
-  // anywhere (e.g. the post share menu or the profile header) can reach the
+  // Register the share/start-chat/push-settings flush routines with their
+  // module-level stores while mounted, so a `requestDmeShare` /
+  // `requestDmeStartChat` / `syncDmePushSettings` from anywhere (e.g. the
+  // post share menu or the notification settings screen) can reach the
   // embed. On unmount, detach the handlers and drop the ready flags so a
   // remounted/late frame can never be messaged through a stale closure.
   React.useEffect(() => {
     registerDmeShareFlushHandler(flushDmeShare)
     registerDmeStartChatFlushHandler(flushDmeStartChat)
+    registerDmePushSettingsFlushHandler(flushDmePushSettings)
     return () => {
       registerDmeShareFlushHandler(null)
       setDmeShareBridgeReady(false)
       registerDmeStartChatFlushHandler(null)
       setDmeStartChatBridgeReady(false)
+      registerDmePushSettingsFlushHandler(null)
+      setDmePushSettingsBridgeReady(false)
     }
   }, [])
 
