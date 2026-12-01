@@ -11,7 +11,6 @@ import {useAgent, useSession} from '#/state/session'
 import {IS_WEB} from '#/env'
 import {
   getStoredWebPushEnabled,
-  getStoredWebPushEndpoint,
   getWebPushPermissionState,
   getWebPushSupport,
   isWebPushEffectivelyEnabled,
@@ -27,7 +26,15 @@ import {
  * account switch, but ONLY when push permission is already granted AND the
  * user has not explicitly turned the main switch OFF for this did — the
  * permission prompt itself is always user-gesture-driven (see the settings
- * toggle). No-op when unsupported or already registered for this did.
+ * toggle). No-op when unsupported.
+ *
+ * There is deliberately NO "stored endpoint exists → skip" check here: iOS
+ * Safari silently rotates/drops the push subscription when the installed PWA
+ * is swiped away (no pushsubscriptionchange event), so a stale stored endpoint
+ * must be reconciled against the live subscription on every mount. That
+ * reconcile (with previousEndpoint takeover, no duplicate confirmation push)
+ * lives inside subscribeWebPush, which no-ops cheaply when the registration is
+ * already healthy.
  */
 export function useAutoRegisterWebPush() {
   const {currentAccount} = useSession()
@@ -44,7 +51,6 @@ export function useAutoRegisterWebPush() {
     // (PRD Step 6.1). Also indirectly enforced inside subscribeWebPush's
     // queue re-check — this early return just avoids the queue entirely.
     if (getStoredWebPushEnabled(did) === false) return
-    if (getStoredWebPushEndpoint(did)) return
     // Auth is handled by the agent (session manager, auto-refresh): the
     // register call goes through the PDS proxy like any other XRPC call.
     void subscribeWebPush({did, agent})

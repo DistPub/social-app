@@ -350,7 +350,12 @@ export async function getWebPushRegistration(): Promise<ServiceWorkerRegistratio
 /**
  * Subscribe the browser (if needed) and register the (endpoint, did) mapping
  * with the fatesky push API via the user's PDS proxy. Returns true when the
- * mapping is registered.
+ * mapping is registered (or already healthy).
+ *
+ * Rotation-safe: compares the live browser subscription against the stored
+ * endpoint and carries `previousEndpoint` when Safari silently rotated/dropped
+ * the subscription (iOS PWA relaunch), letting the backend swap the mapping in
+ * place without re-sending the "推送已开启" confirmation push.
  *
  * Serialized per did (see `enqueueWebPushOp`): an OFF queued behind an
  * in-flight ON must observe and delete the freshly written mapping.
@@ -391,14 +396,39 @@ async function subscribeWebPushInner({
       logger.debug('web-push: no service worker registration')
       return false
     }
+    // Rotation reconcile (mirrors dme-client push/registration.ts r8.2/r8.3):
+    // iOS Safari neither fires pushsubscriptionchange (WebKit Bug 273063) nor
+    // keeps the subscription across a PWA relaunch — it silently replaces or
+    // drops it when the app is swiped away. Compare the live subscription
+    // against the stored endpoint on every registration attempt:
+    //  - identical → registration healthy, skip the network round-trip;
+    //  - rotated   → adopt the live subscription and register it carrying
+    //    `previousEndpoint`; the backend sees the old endpoint it still has
+    //    on file and swaps the mapping in place WITHOUT re-sending the
+    //    "推送已开启" confirmation push (that re-send is exactly the
+    //    every-relaunch duplicate notification bug);
+    //  - dropped   → re-subscribe and register with `previousEndpoint` for
+    //    the same silent takeover.
+    const storedEndpoint = getStoredWebPushEndpoint(did)
     let subscription = await registration.pushManager.getSubscription()
+    let previousEndpoint: string | undefined
     if (!subscription) {
+      if (storedEndpoint) previousEndpoint = storedEndpoint
       // Chrome dedupes subscribe() per (origin, applicationServerKey) — the
       // same subscription object is shared by every logged-in account.
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(WEB_PUSH_VAPID_PUBLIC_KEY),
       })
+    } else if (storedEndpoint) {
+      if (storedEndpoint === subscription.endpoint) {
+        // Already registered and healthy — nothing to do.
+        return true
+      }
+      // Safari rotated the subscription: the live one wins, the stale stored
+      // endpoint becomes previousEndpoint (consumed by the register call
+      // below; the stored record is overwritten right after).
+      previousEndpoint = storedEndpoint
     }
     await agent.call(
       WEB_PUSH_REGISTER_NSID,
@@ -406,11 +436,15 @@ async function subscribeWebPushInner({
       {
         platform: 'web',
         subscription: subscription.toJSON(),
+        ...(previousEndpoint ? {previousEndpoint} : {}),
       },
       webPushCallOptions(),
     )
     setStoredWebPushEndpoint(did, subscription.endpoint)
-    logger.debug('web-push: subscribed', {did})
+    logger.debug('web-push: subscribed', {
+      did,
+      rotated: Boolean(previousEndpoint),
+    })
     return true
   } catch (error) {
     logger.error('web-push: subscribe failed', {message: String(error)})
