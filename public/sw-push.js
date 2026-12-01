@@ -63,8 +63,8 @@ function localText() {
 // in THIS origin's IndexedDB — the dme embed saves it here over the bridge
 // (DME_PUSH_TITLES → dmePushTitles.ts), because an SW can only read
 // same-origin IDB. Titles arrive PRE-FIXED from dme ([私聊]xxx / [群聊]xxx);
-// fatesky renders them verbatim. Match miss (map not ready / token rotated /
-// IDB down) falls back to 「私信」.
+// fatesky renders them with a 「私信：」 prefix on top. Match miss (map not
+// ready / token rotated / IDB down) falls back to plain 「私信」.
 function dmeIdbGetTitle(token) {
   return new Promise(function (resolve) {
     if (!token) {
@@ -171,13 +171,13 @@ function handleDmePush(event, payload) {
   var isVerify = payload.t === 'v'
   event.waitUntil(
     (async function () {
-      // r8.9 parity (delegated): title = pre-fixed conversation name from the
-      // token map (payload.k → dmeIdbGetTitle), fallback 「私信」.
+      // r8.9 parity (delegated): matched title gets a uniform 「私信：」
+      // prefix on top of dme's [私聊]/[群聊] pre-fix; fallback plain 「私信」.
       var matchedTitle =
         !isVerify && typeof payload.k === 'string'
           ? await dmeIdbGetTitle(payload.k)
           : null
-      var title = matchedTitle || DME_FALLBACK_TITLE
+      var title = matchedTitle ? '私信：' + matchedTitle : DME_FALLBACK_TITLE
       var show = self.registration.showNotification(title, {
         body: isVerify ? text.verify : text.wake,
         icon: NOTIF_ICON,
