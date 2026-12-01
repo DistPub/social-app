@@ -154,21 +154,33 @@ export function useWebPushSettings() {
         //    retried by useAutoRegisterWebPush on the next mount).
         setStoredWebPushEnabled(true)
         setEnabled(true)
-        // ② DME sync immediately — DME receiving true at most starts its own
-        //    subscribe, which either hits the dmePush.ts app-switch guard or
-        //    legitimately succeeds. Harmless.
-        syncDmePushSettings(true)
-        // ③ Force a FRESH subscription ONCE, outside the per-did queue —
+        // ② Force a FRESH subscription ONCE, outside the per-did queue —
         //    never reuse the existing object (dead-endpoint reuse is exactly
         //    the iOS-restart bug). Endpoint records were all cleared by the
         //    preceding OFF, so no per-did registration can early-exit on
         //    "same endpoint".
         const fresh = await recreateWebPushSubscription()
         if (fresh) {
-          // ④ Register the current account; other accounts heal via
+          // ③ Register the current account; other accounts heal via
           //    auto-register when the user switches to them (v1.6).
           await subscribeWebPush({did, agent})
         }
+        // ④ DME sync LAST — strictly after the fresh subscription has
+        //    landed. While our own subscribe() is in flight (slow on iOS: an
+        //    APNs round trip) getSubscription() still returns null, so an
+        //    earlier DME_PUSH_SETTINGS true would make DME delegate a
+        //    PUSH_SUBSCRIBE whose reuse-first check sees "no subscription"
+        //    and starts a SECOND concurrent subscribe() — two different
+        //    endpoints, the later one replacing the earlier, and DME ends up
+        //    registered against whichever ITS call returned (possibly the
+        //    dead one: verify push never arrives). Sent even when recreate
+        //    failed: then no subscribe is in flight and DME's delegated
+        //    subscribe legitimately creates the subscription. The ordering
+        //    here is belt; the suspenders is the recreate in-flight mutex in
+        //    web-push.ts, which handleDmePushSubscribe awaits — that also
+        //    covers the handshake re-sync path (deliverToken), which can
+        //    fire a DME_PUSH_SETTINGS true at any time.
+        syncDmePushSettings(true)
       }
     } finally {
       setBusy(false)

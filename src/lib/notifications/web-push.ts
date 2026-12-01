@@ -599,8 +599,37 @@ export async function destroyWebPushSubscription(): Promise<void> {
  * existing subscription first, then subscribes anew. Returns null on failure
  * (the UI has already flipped ON optimistically; the next mount's
  * auto-register will retry). Never throws.
+ *
+ * Serialized: at most ONE recreate runs at a time (concurrent callers share
+ * the same in-flight promise). This matters because while
+ * pushManager.subscribe() is in flight, getSubscription() returns null for
+ * EVERYONE — any other code path that does a "reuse-or-create" check during
+ * that window would start a SECOND concurrent subscribe() and produce a
+ * second endpoint (the delegated DME subscribe in dmePush.ts is exactly such
+ * a path, which is why it awaits waitForWebPushRecreate first).
  */
+let recreateInFlight: Promise<PushSubscription | null> | null = null
+
 export async function recreateWebPushSubscription(): Promise<PushSubscription | null> {
+  if (recreateInFlight) return recreateInFlight
+  const op = recreateWebPushSubscriptionInner()
+  recreateInFlight = op
+  try {
+    return await op
+  } finally {
+    if (recreateInFlight === op) recreateInFlight = null
+  }
+}
+
+/**
+ * Resolves once any in-flight recreate has settled (success or failure).
+ * Never rejects, never throws, instant when nothing is in flight.
+ */
+export async function waitForWebPushRecreate(): Promise<void> {
+  if (recreateInFlight) await recreateInFlight.catch(() => undefined)
+}
+
+async function recreateWebPushSubscriptionInner(): Promise<PushSubscription | null> {
   if (!IS_WEB) return null
   try {
     const registration = await getWebPushRegistration()

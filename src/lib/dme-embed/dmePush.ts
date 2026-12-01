@@ -30,6 +30,7 @@ import {
   hasWebPushEndpointMapping,
   requestWebPushPermission,
   urlBase64ToUint8Array,
+  waitForWebPushRecreate,
   WEB_PUSH_VAPID_PUBLIC_KEY,
 } from '#/lib/notifications/web-push'
 import {logger} from '#/logger'
@@ -117,6 +118,16 @@ export async function handleDmePushSubscribe({
   }
 
   try {
+    // 4. Wait out any in-flight app-level recreate (web-push.ts) BEFORE the
+    //    reuse-first check. While recreate's pushManager.subscribe() is in
+    //    flight (slow on iOS: an APNs round trip), getSubscription() returns
+    //    null for everyone — checking here would see "no subscription" and
+    //    start a SECOND concurrent subscribe(), producing a second endpoint
+    //    (the later one wins; DME would register whichever ITS call
+    //    returned, possibly the dead one, so the verify push never arrives).
+    //    After the wait: reuse the landed subscription — or, when the
+    //    recreate failed, legitimately create one (nothing is in flight).
+    await waitForWebPushRecreate()
     const registration = await getWebPushRegistration()
     if (!registration?.pushManager) return fail('unsupported')
 
