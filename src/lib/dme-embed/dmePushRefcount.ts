@@ -133,3 +133,18 @@ export function removeDidFromDmePushReferences(did: string): void {
   }
   if (changed) saveMap(map)
 }
+
+/**
+ * Drop the ENTIRE ledger at once. Used by the app-level main switch OFF: when
+ * push is disabled for the whole app, no DME reference may survive to pin the
+ * (about-to-be-destroyed) browser subscription (prd-web-push-app-toggle Step
+ * 1). Equivalent to saveMap({}) — removeItem on the empty map — but direct.
+ */
+export function clearAllDmePushReferences(): void {
+  if (!IS_WEB) return
+  try {
+    localStorage.removeItem(REFCOUNT_KEY)
+  } catch {
+    // Best effort.
+  }
+}

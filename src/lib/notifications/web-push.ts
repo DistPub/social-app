@@ -17,7 +17,6 @@
  */
 import {type AtpAgent} from '@atproto/api'
 
-import {hasDmePushReferences} from '#/lib/dme-embed/dmePushRefcount'
 import {logger} from '#/logger'
 import {IS_WEB} from '#/env'
 
@@ -255,23 +254,45 @@ export function hasWebPushEndpointMapping(endpoint: string): boolean {
 }
 
 /*
- * Per-DID main-switch preference (localStorage, `web-push-enabled:<did>`).
- * Browser notification permission CANNOT be revoked by the page, so a plain
- * "granted" must not be read as ON once the user explicitly turned the switch
- * OFF — otherwise remounts/account switches would silently flip OFF back ON
- * and auto re-register. No record = legacy behavior: granted counts as ON.
+ * App-level main switch (localStorage, single key `web-push-enabled` — no
+ * did suffix). The browser subscription is a per-ORIGIN resource shared by
+ * every logged-in account, so the switch matches that physical model instead
+ * of being per-account. Browser notification permission CANNOT be revoked by
+ * the page, so a plain "granted" must not be read as ON once the user
+ * explicitly turned the switch OFF — otherwise remounts would silently flip
+ * OFF back ON and auto re-register. No record = legacy behavior: granted
+ * counts as ON.
+ *
+ * Migration: legacy per-DID keys (`web-push-enabled:<did>`) are swept once on
+ * the first read after upgrade. Deliberately NO seeding of the app key (user
+ * ruling, prd-web-push-app-toggle v1.5): after upgrade the switch reads as
+ * null = ON, and a user who had it OFF just flips it off again.
  */
-const ENABLED_KEY_PREFIX = 'web-push-enabled:'
+const APP_ENABLED_KEY = 'web-push-enabled'
+const LEGACY_ENABLED_KEY_PREFIX = 'web-push-enabled:'
+let legacyEnabledSwept = false
 
-function enabledKey(did: string): string {
-  return `${ENABLED_KEY_PREFIX}${did}`
+function sweepLegacyEnabledKeys(): void {
+  if (legacyEnabledSwept) return
+  legacyEnabledSwept = true
+  try {
+    const doomed: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && key.startsWith(LEGACY_ENABLED_KEY_PREFIX)) doomed.push(key)
+    }
+    for (const key of doomed) localStorage.removeItem(key)
+  } catch {
+    // Best effort — retried reads just won't sweep again.
+  }
 }
 
 /** `null` = no explicit record (legacy: permission granted ⇒ ON). */
-export function getStoredWebPushEnabled(did: string): boolean | null {
+export function getStoredWebPushEnabled(): boolean | null {
   if (!IS_WEB) return null
   try {
-    const raw = localStorage.getItem(enabledKey(did))
+    sweepLegacyEnabledKeys()
+    const raw = localStorage.getItem(APP_ENABLED_KEY)
     if (raw === 'true') return true
     if (raw === 'false') return false
     return null
@@ -280,26 +301,27 @@ export function getStoredWebPushEnabled(did: string): boolean | null {
   }
 }
 
-export function setStoredWebPushEnabled(did: string, enabled: boolean): void {
+export function setStoredWebPushEnabled(enabled: boolean): void {
   if (!IS_WEB) return
   try {
-    localStorage.setItem(enabledKey(did), enabled ? 'true' : 'false')
+    sweepLegacyEnabledKeys()
+    localStorage.setItem(APP_ENABLED_KEY, enabled ? 'true' : 'false')
   } catch {
     // Best effort.
   }
 }
 
 /**
- * Effective main-switch state for a did: supported + permission granted +
- * the per-DID preference not explicitly OFF. This is what the settings
- * screen renders and what gets synced to the embedded DME chat
+ * Effective main-switch state for the whole app: supported + permission
+ * granted + the app-level switch not explicitly OFF. This is what the
+ * settings screen renders and what gets synced to the embedded DME chat
  * (dmePushSettingsSync / useDmeEmbedBridge handshake reconcile).
  */
-export function isWebPushEffectivelyEnabled(did: string): boolean {
+export function isWebPushEffectivelyEnabled(): boolean {
   if (!IS_WEB) return false
   if (!getWebPushSupport().supported) return false
   if (getWebPushPermissionState() !== 'granted') return false
-  return getStoredWebPushEnabled(did) !== false
+  return getStoredWebPushEnabled() !== false
 }
 
 /*
@@ -379,8 +401,9 @@ async function subscribeWebPushInner({
   agent: AtpAgent
 }): Promise<boolean> {
   // Queue-acquired re-check (PRD 6.1 MUST): an explicit OFF recorded while
-  // this op waited in the queue wins over the queued ON.
-  if (getStoredWebPushEnabled(did) === false) {
+  // this op waited in the queue wins over the queued ON. App-level (no did):
+  // the persisted switch is the single source of truth for every queued op.
+  if (getStoredWebPushEnabled() === false) {
     logger.debug('web-push: subscribe skipped, main switch OFF', {did})
     return false
   }
@@ -454,13 +477,12 @@ async function subscribeWebPushInner({
 
 /**
  * Delete this account's (endpoint, did) mapping on the fatesky push API via
- * the user's PDS proxy.
- *
- * Contract: the client NEVER guesses whether
- * it holds the last mapping — it unsubscribes locally only when the server
- * reports `remainingReferences === 0`. On failure (e.g. expired JWT) the
- * local endpoint record is kept so a later logout can retry; logout is never
- * blocked by this.
+ * the user's PDS proxy. SERVER-SIDE ONLY: this never touches the browser
+ * subscription — the browser-level teardown belongs exclusively to the
+ * app-level primitives below (destroyWebPushSubscription on OFF,
+ * recreateWebPushSubscription on ON) and DME's delegated unsubscribe guard
+ * (dmePush.ts). On failure (e.g. expired JWT) the local endpoint record is
+ * kept so a later logout can retry; logout is never blocked by this.
  *
  * Serialized per did (see `enqueueWebPushOp`) with `subscribeWebPush`.
  */
@@ -486,51 +508,21 @@ async function unsubscribeWebPushInner({
   if (!endpoint) return false
   try {
     ensurePushLexicons(agent)
-    let remainingReferences = 1
     try {
-      const res = await agent.call(
+      await agent.call(
         WEB_PUSH_DELETE_NSID,
         undefined,
         {endpoint},
         webPushCallOptions(),
       )
-      const data = res.data as {remainingReferences?: unknown} | undefined
-      if (typeof data?.remainingReferences === 'number') {
-        remainingReferences = data.remainingReferences
-      }
     } catch (error) {
-      // Server no longer knows this endpoint at all. Only these statuses are
-      // trusted — a spurious 400 must NOT trigger the browser-level
-      // unsubscribe below (the same endpoint serves other accounts).
+      // Server no longer knows this endpoint at all — the mapping we wanted
+      // gone is already gone. Any other status is a real failure.
       const status = (error as {status?: number}).status
       if (status !== 404 && status !== 410) throw error
-      remainingReferences = 0
-    }
-    if (remainingReferences === 0) {
-      const registration = await getWebPushRegistration()
-      const subscription = await registration?.pushManager?.getSubscription()
-      if (subscription && subscription.endpoint === endpoint) {
-        // Shared-subscription guard (PRD Step 2.3): the embedded DME chat may
-        // still rely on this same endpoint. Never kill the browser-level
-        // subscription out from under it — the server-side mapping deletion
-        // and the local record cleanup below proceed regardless, and DME's
-        // own delegated unsubscribe will perform the final teardown once its
-        // references are gone too.
-        if (hasDmePushReferences(endpoint)) {
-          logger.debug(
-            'web-push: kept browser subscription, DME still references it',
-            {did, endpoint},
-          )
-        } else {
-          await subscription.unsubscribe()
-        }
-      }
     }
     clearStoredWebPushEndpoint(did)
-    logger.debug('web-push: mapping deleted', {
-      did,
-      remainingReferences,
-    })
+    logger.debug('web-push: mapping deleted', {did})
     return true
   } catch (error) {
     // Tolerate degraded state (expired JWT / network): keep the local record
@@ -560,4 +552,75 @@ export async function unsubscribeWebPushForSessionAgents(
       await unsubscribeWebPush({did, agent})
     }),
   )
+}
+
+/**
+ * Unconditionally remove EVERY per-did endpoint record (`web-push-endpoint:*`).
+ * Private helper for the app-level primitives below. Mirrors the
+ * `hasWebPushEndpointMapping` scan pattern. Best effort.
+ */
+function clearAllStoredWebPushEndpoints(): void {
+  if (!IS_WEB) return
+  try {
+    const doomed: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && key.startsWith(ENDPOINT_KEY_PREFIX)) doomed.push(key)
+    }
+    for (const key of doomed) localStorage.removeItem(key)
+  } catch {
+    // Best effort.
+  }
+}
+
+/**
+ * App-level OFF teardown: kill the browser subscription unconditionally and
+ * clear ALL per-did endpoint records. Server-side leftovers (if any DELETE
+ * failed) are harmless: the endpoint is dead, so the next send gets 404/410
+ * and the server cleans them up itself. Never throws.
+ */
+export async function destroyWebPushSubscription(): Promise<void> {
+  if (!IS_WEB) return
+  try {
+    const registration = await getWebPushRegistration()
+    const subscription = await registration?.pushManager?.getSubscription()
+    if (subscription) await subscription.unsubscribe()
+  } catch (error) {
+    logger.error('web-push: browser unsubscribe failed', {
+      message: String(error),
+    })
+  }
+  clearAllStoredWebPushEndpoints()
+}
+
+/**
+ * App-level ON: force a FRESH subscription — never reuse the existing object
+ * (reusing a dead endpoint is exactly the iOS-restart bug). Unsubscribes any
+ * existing subscription first, then subscribes anew. Returns null on failure
+ * (the UI has already flipped ON optimistically; the next mount's
+ * auto-register will retry). Never throws.
+ */
+export async function recreateWebPushSubscription(): Promise<PushSubscription | null> {
+  if (!IS_WEB) return null
+  try {
+    const registration = await getWebPushRegistration()
+    if (!registration?.pushManager) return null
+    const existing = await registration.pushManager.getSubscription()
+    if (existing) {
+      try {
+        await existing.unsubscribe()
+      } catch {
+        // Dead subscription object — proceed with the fresh subscribe anyway.
+      }
+    }
+    return await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(WEB_PUSH_VAPID_PUBLIC_KEY),
+    })
+  } catch (error) {
+    logger.error('web-push: recreate subscription failed', {
+      message: String(error),
+    })
+    return null
+  }
 }

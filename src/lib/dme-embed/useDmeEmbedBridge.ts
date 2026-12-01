@@ -19,7 +19,7 @@ import {
 } from '#/lib/dme-embed/dmePush'
 import {
   clearDmePushSettings,
-  peekDmePushSettingsForDid,
+  peekDmePushSettings,
   registerDmePushSettingsFlushHandler,
   setDmePushSettingsBridgeReady,
   syncDmePushSettings,
@@ -290,12 +290,12 @@ function deliverToken(
   // completed): flush it now that the embed is authenticated and listening.
   setDmeStartChatBridgeReady(true)
   // Push settings handshake reconcile (PRD 6.2): mark the bridge ready, then
-  // read the effective main switch for THIS did and (re)send it — ON and OFF
-  // are both sent. The embed may have missed an earlier sync while its push
-  // stack was still assembling; every handshake re-asserts the current value
-  // as the second reconciliation layer (no ACK protocol).
+  // read the effective app-level main switch and (re)send it — ON and OFF are
+  // both sent. The embed may have missed an earlier sync while its push stack
+  // was still assembling; every handshake re-asserts the current value as the
+  // second reconciliation layer (no ACK protocol).
   setDmePushSettingsBridgeReady(true)
-  syncDmePushSettings(isWebPushEffectivelyEnabled(token.did), token.did)
+  syncDmePushSettings(isWebPushEffectivelyEnabled())
   sendToDme(DME_MSG.PING)
   return true
 }
@@ -703,16 +703,14 @@ export function useDmeEmbedBridge(
     }
   })
 
-  // Flush routine for the push-settings sync. Lives inside the hook because
-  // it needs `getToken` (via optionsRef) to enforce the no-cross-account
-  // delivery rule; registered with the module-level store (dmePushSettingsSync)
-  // while mounted. Sends only when the buffered intent belongs to the did
-  // currently holding the token; clears the slot ONLY after sendToDme
-  // reported an actual postMessage, so a failed send is retried later
-  // (ready event / keepalive tick) instead of being lost.
+  // Flush routine for the push-settings sync. Registered with the module-level
+  // store (dmePushSettingsSync) while mounted. The intent is app-level and
+  // deliberately delivered across account switches (the switch governs the
+  // single per-origin browser subscription); clears the slot ONLY after
+  // sendToDme reported an actual postMessage, so a failed send is retried
+  // later (ready event / keepalive tick) instead of being lost.
   const flushDmePushSettings = () => {
-    const token = optionsRef.current.getToken()
-    const intent = peekDmePushSettingsForDid(token?.did)
+    const intent = peekDmePushSettings()
     if (!intent) return
     if (sendToDme(DME_MSG.PUSH_SETTINGS, {enabled: intent.enabled})) {
       clearDmePushSettings(intent)

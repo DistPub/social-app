@@ -3,11 +3,16 @@
  * sync (`DME_PUSH_SETTINGS {enabled}`).
  *
  * Mirrors the dmeShare.ts pattern: the value is buffered here and flushed by
- * the bridge (which owns `sendToDme` + `getToken`) once the embed is
- * authenticated. The AUTHORITATIVE persistence is web-push.ts's per-DID
- * `web-push-enabled:<did>` preference — this module only carries the
- * DELIVERY of the latest value, it never stores a second (forkable) copy of
- * the desired state (PRD Step 6.2).
+ * the bridge (which owns `sendToDme`) once the embed is authenticated. The
+ * AUTHORITATIVE persistence is web-push.ts's app-level `web-push-enabled`
+ * switch — this module only carries the DELIVERY of the latest value, it
+ * never stores a second (forkable) copy of the desired state (PRD Step 6.2).
+ *
+ * The intent is deliberately app-level and cross-account: the switch governs
+ * the single per-origin browser subscription, so an intent recorded under one
+ * account MUST still be delivered after an account switch — not dropping it
+ * is the fix for the old per-DID slot-overwrite defect
+ * (prd-web-push-app-toggle Step 4).
  *
  * Delivery contract: `sendToDme` returning true only means the browser
  * accepted the postMessage — the DME side re-asserts via its own pending
@@ -16,7 +21,6 @@
 
 export type DmePushSettingsIntent = {
   enabled: boolean
-  did: string
 }
 
 let pending: DmePushSettingsIntent | null = null
@@ -34,11 +38,11 @@ let bridgeReady = false
 let flushHandler: (() => void) | null = null
 
 /**
- * Record the latest main-switch intent for `did` and try to flush it
- * immediately. Only the newest intent survives (single slot).
+ * Record the latest main-switch intent and try to flush it immediately. Only
+ * the newest intent survives (single slot).
  */
-export function syncDmePushSettings(enabled: boolean, did: string): void {
-  pending = {enabled, did}
+export function syncDmePushSettings(enabled: boolean): void {
+  pending = {enabled}
   if (bridgeReady) {
     flushHandler?.()
   }
@@ -66,13 +70,10 @@ export function registerDmePushSettingsFlushHandler(
 
 /**
  * Peek at the pending intent WITHOUT clearing it. Returns null when nothing
- * is pending or when the intent belongs to a DIFFERENT did than the one
- * currently holding the token — an intent is never delivered cross-account.
+ * is pending. App-level: the intent is delivered regardless of which account
+ * currently holds the token.
  */
-export function peekDmePushSettingsForDid(
-  did: string | null | undefined,
-): DmePushSettingsIntent | null {
-  if (!pending || !did || pending.did !== did) return null
+export function peekDmePushSettings(): DmePushSettingsIntent | null {
   return pending
 }
 

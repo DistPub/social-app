@@ -14,8 +14,8 @@
  *   browser-level unsubscribe when NEITHER the DME ledger NOR any fatesky
  *   account (`web-push-endpoint:*` mapping) still depends on the endpoint.
  *
- * React-free, IS_WEB-guarded. Imports web-push.ts + dmePushRefcount.ts (no
- * cycle: web-push.ts only imports dmePushRefcount.ts).
+ * React-free, IS_WEB-guarded. Imports web-push.ts + dmePushRefcount.ts (the
+ * dependency graph stays acyclic: web-push.ts no longer imports either).
  */
 import {
   addDmePushReference,
@@ -23,6 +23,7 @@ import {
   removeDmePushReference,
 } from '#/lib/dme-embed/dmePushRefcount'
 import {
+  getStoredWebPushEnabled,
   getWebPushPermissionState,
   getWebPushRegistration,
   getWebPushSupport,
@@ -78,6 +79,14 @@ export async function handleDmePushSubscribe({
   })
 
   if (!IS_WEB) return fail('unsupported')
+
+  // 0. App-level main switch: when the user has turned push OFF at the app
+  //    level, DME must not (re)create a subscription behind our back — a
+  //    PUSH_SUBSCRIBE racing an in-flight OFF would resurrect the browser
+  //    subscription after destroyWebPushSubscription ran. 'denied' matches
+  //    the existing permission-denied mapping: "the user turned it off"
+  //    (prd-web-push-app-toggle v1.6).
+  if (getStoredWebPushEnabled() === false) return fail('denied')
 
   // 1. Hard VAPID check — the subscription is cryptographically bound to the
   //    applicationServerKey at subscribe() time and push services reject
