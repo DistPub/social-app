@@ -7,24 +7,32 @@ import {
   runOnUI,
 } from 'react-native-reanimated'
 import {Image} from 'expo-image'
+import {type AppBskyEmbedImages} from '@atproto/api'
 
 import {useLightboxControls} from '#/state/lightbox'
 import {type Dimensions} from '#/view/com/lightbox/ImageViewing/@types'
 import {atoms as a} from '#/alf'
 import {AutoSizedImage} from '#/components/images/AutoSizedImage'
+import {GalleryPager} from '#/components/images/GalleryPager'
 import {ImageLayoutGrid} from '#/components/images/ImageLayoutGrid'
 import {PostEmbedViewContext} from '#/components/Post/Embed/types'
+import {AppBskyEmbedGallery} from '#/types/bsky/gallery'
 import {type EmbedType} from '#/types/bsky/post'
 import {type CommonProps} from './types'
+
+const MAX_GRID_IMAGES = 4
 
 export function ImageEmbed({
   embed,
   ...rest
 }: CommonProps & {
-  embed: EmbedType<'images'>
+  embed: EmbedType<'images'> | EmbedType<'gallery'>
 }) {
   const {openLightbox} = useLightboxControls()
-  const {images} = embed.view
+  const images: AppBskyEmbedImages.ViewImage[] =
+    embed.type === 'gallery'
+      ? AppBskyEmbedGallery.itemsToImagesView(embed.view.items)
+      : embed.view.images
 
   if (images.length > 0) {
     const items = images.map(img => ({
@@ -90,6 +98,19 @@ export function ImageEmbed({
             hideBadge={
               rest.viewContext === PostEmbedViewContext.FeedEmbedRecordWithMedia
             }
+          />
+        </View>
+      )
+    }
+
+    if (images.length > MAX_GRID_IMAGES) {
+      return (
+        <View style={[a.mt_sm, rest.style]}>
+          <GalleryPager
+            images={images}
+            onPress={onPress}
+            onPressIn={onPressIn}
+            viewContext={rest.viewContext}
           />
         </View>
       )

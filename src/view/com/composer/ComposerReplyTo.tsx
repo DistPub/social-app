@@ -19,6 +19,7 @@ import {QuoteEmbed} from '#/components/Post/Embed'
 import {Text} from '#/components/Typography'
 import {useSimpleVerificationState} from '#/components/verification'
 import {VerificationCheck} from '#/components/verification/VerificationCheck'
+import {AppBskyEmbedGallery} from '#/types/bsky/gallery'
 import {parseEmbed} from '#/types/bsky/post'
 
 export function ComposerReplyTo({replyTo}: {replyTo: ComposerOptsPostRef}) {
@@ -62,11 +63,18 @@ export function ComposerReplyTo({replyTo}: {replyTo: ComposerOptsPostRef}) {
   const images = useMemo(() => {
     if (AppBskyEmbedImages.isView(embed)) {
       return embed.images
+    } else if (AppBskyEmbedGallery.isView(embed)) {
+      return AppBskyEmbedGallery.itemsToImagesView(embed.view.items)
     } else if (
       AppBskyEmbedRecordWithMedia.isView(embed) &&
       AppBskyEmbedImages.isView(embed.media)
     ) {
       return embed.media.images
+    } else if (
+      AppBskyEmbedRecordWithMedia.isView(embed) &&
+      AppBskyEmbedGallery.isView(embed.media)
+    ) {
+      return AppBskyEmbedGallery.itemsToImagesView(embed.media.items)
     }
   }, [embed])
 
