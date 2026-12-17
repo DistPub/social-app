@@ -4,6 +4,8 @@ import {msg, Trans} from '@lingui/macro'
 import {useLingui} from '@lingui/react'
 
 import {BSKY_SERVICE} from '#/lib/constants'
+import {type PdsProbeResult} from '#/lib/pds-picker/probe'
+import {type PdsProbePhase} from '#/lib/pds-picker/usePdsProbe'
 import * as persisted from '#/state/persisted'
 import {useSession} from '#/state/session'
 import {atoms as a, platform, useBreakpoints, useTheme, web} from '#/alf'
@@ -14,17 +16,30 @@ import * as SegmentedControl from '#/components/forms/SegmentedControl'
 import * as TextField from '#/components/forms/TextField'
 import {Globe_Stroke2_Corner0_Rounded as Globe} from '#/components/icons/Globe'
 import {InlineLinkText} from '#/components/Link'
+import {Loader} from '#/components/Loader'
 import {Text} from '#/components/Typography'
 import {useAnalytics} from '#/analytics'
 
 type SegmentedControlOptions = typeof BSKY_SERVICE | 'custom'
 
+/**
+ * Live, on-device probe results for the signup provider dropdown. Optional:
+ * only StepInfo supplies it; the login screen uses the same dialog without
+ * suggestions.
+ */
+export type PdsProbeData = {
+  results: PdsProbeResult[]
+  phase: PdsProbePhase
+}
+
 export function ServerInputDialog({
   control,
   onSelect,
+  pdsProbe,
 }: {
   control: Dialog.DialogOuterProps['control']
   onSelect: (url: string) => void
+  pdsProbe?: PdsProbeData
 }) {
   const ax = useAnalytics()
   const {height} = useWindowDimensions()
@@ -62,6 +77,7 @@ export function ServerInputDialog({
         fixedOption={fixedOption}
         setFixedOption={setFixedOption}
         initialCustomAddress={previousCustomAddress}
+        pdsProbe={pdsProbe}
       />
     </Dialog.Outer>
   )
@@ -74,11 +90,13 @@ function DialogInner({
   fixedOption,
   setFixedOption,
   initialCustomAddress,
+  pdsProbe,
 }: {
   formRef: React.Ref<DialogInnerRef>
   fixedOption: SegmentedControlOptions
   setFixedOption: (opt: SegmentedControlOptions) => void
   initialCustomAddress: string
+  pdsProbe?: PdsProbeData
 }) {
   const control = Dialog.useDialogContext()
   const {_} = useLingui()
@@ -172,7 +190,48 @@ function DialogInner({
         )}
 
         {fixedOption === 'custom' && (
-          <View role="tabpanel">
+          <View role="tabpanel" style={[a.gap_sm]}>
+            {pdsProbe && pdsProbe.results.length > 0 && (
+              <View testID="pdsSuggestionsList" style={[a.gap_xs]}>
+                <TextField.LabelText nativeID="pds-suggestions-label">
+                  <Trans>Suggested providers</Trans>
+                </TextField.LabelText>
+                {pdsProbe.results.map(result => (
+                  <Button
+                    key={result.url}
+                    variant="ghost"
+                    color="primary"
+                    label={_(msg`Use ${toNiceDomain(result.url)}`)}
+                    style={[
+                      a.flex_row,
+                      a.align_center,
+                      a.justify_between,
+                      a.px_sm,
+                      a.py_xs,
+                      a.rounded_sm,
+                    ]}
+                    onPress={() => {
+                      // Selecting a suggestion goes through the same form
+                      // state as manual input: onClose → getFormState() will
+                      // read exactly this value and call onSelect with it
+                      // (idempotent, no override — PRD D6).
+                      // The close is deferred one tick: on web, Dialog
+                      // close() invokes onClose synchronously, which would
+                      // otherwise read stale form state via
+                      // useImperativeHandle before this change commits.
+                      setFixedOption('custom')
+                      setCustomAddress(result.url)
+                      setTimeout(() => control.close(), 0)
+                    }}>
+                    <ButtonText>{toNiceDomain(result.url)}</ButtonText>
+                    <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
+                      {pdsSuggestionMeta(result)}
+                    </Text>
+                  </Button>
+                ))}
+              </View>
+            )}
+
             <TextField.LabelText nativeID="address-input-label">
               <Trans>Server address</Trans>
             </TextField.LabelText>
@@ -202,6 +261,12 @@ function DialogInner({
                   </Button>
                 ))}
               </View>
+            )}
+            {pdsProbe && (
+              <PdsProbeStatus
+                phase={pdsProbe.phase}
+                hasResults={pdsProbe.results.length > 0}
+              />
             )}
           </View>
         )}
@@ -246,4 +311,64 @@ function DialogInner({
       </View>
     </Dialog.ScrollableInner>
   )
+}
+
+/**
+ * Live status line under the suggestion list (PRD §3.2). `probing` spins
+ * while results stream in; `done` is the target-met terminal state (list is
+ * complete, nothing to show); `exhausted` is the terminal state when the
+ * whole roster was checked without reaching the target; `unavailable`
+ * degrades to manual input. Never blocks the manual path.
+ */
+function PdsProbeStatus({
+  phase,
+  hasResults,
+}: {
+  phase: PdsProbePhase
+  hasResults: boolean
+}) {
+  const t = useTheme()
+  if (phase === 'unavailable') {
+    return (
+      <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
+        <Trans>
+          Could not load the provider list. You can enter a server address
+          manually.
+        </Trans>
+      </Text>
+    )
+  }
+  if (phase === 'exhausted') {
+    return (
+      <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
+        <Trans>Checked all known providers.</Trans>
+      </Text>
+    )
+  }
+  // 'done': target met — the list is complete, no status line needed.
+  if (phase === 'done') {
+    return null
+  }
+  return (
+    <View style={[a.flex_row, a.align_center, a.gap_xs, a.mt_xs]}>
+      <Loader size="sm" />
+      <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
+        {hasResults ? (
+          <Trans>Looking for more providers…</Trans>
+        ) : (
+          <Trans>Testing providers…</Trans>
+        )}
+      </Text>
+    </View>
+  )
+}
+
+/**
+ * Measured RTT plus the provider's first handle domain, so the user can
+ * preview the handle suffix before picking. Data-only display — no i18n.
+ */
+function pdsSuggestionMeta(result: PdsProbeResult): string {
+  const rtt = Math.round(result.rtt)
+  const domain = result.availableUserDomains[0]
+  return domain ? `${rtt} ms · ${domain}` : `${rtt} ms`
 }

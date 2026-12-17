@@ -7,7 +7,10 @@ import {toNiceDomain} from '#/lib/strings/url-helpers'
 import {atoms as a, tokens, useTheme} from '#/alf'
 import {Button, ButtonIcon, ButtonText} from '#/components/Button'
 import {useDialogControl} from '#/components/Dialog'
-import {ServerInputDialog} from '#/components/dialogs/ServerInput'
+import {
+  type PdsProbeData,
+  ServerInputDialog,
+} from '#/components/dialogs/ServerInput'
 import {Globe_Stroke2_Corner0_Rounded as GlobeIcon} from '#/components/icons/Globe'
 import {PencilLine_Stroke2_Corner0_Rounded as PencilIcon} from '#/components/icons/Pencil'
 import {Text} from '#/components/Typography'
@@ -17,11 +20,17 @@ export function HostingProvider({
   onSelectServiceUrl,
   onOpenDialog,
   minimal,
+  pdsProbe,
 }: {
   serviceUrl: string
   onSelectServiceUrl: (provider: string) => void
   onOpenDialog?: () => void
   minimal?: boolean
+  /**
+   * Optional live probe results (signup only — PRD M1: held by StepInfo,
+   * passed down). Absent → the dialog renders manual input only.
+   */
+  pdsProbe?: PdsProbeData
 }) {
   const serverInputControl = useDialogControl()
   const t = useTheme()
@@ -38,6 +47,7 @@ export function HostingProvider({
       <ServerInputDialog
         control={serverInputControl}
         onSelect={onSelectServiceUrl}
+        pdsProbe={pdsProbe}
       />
       {minimal ? (
         <View style={[a.flex_row, a.align_center, a.flex_wrap, a.gap_xs]}>

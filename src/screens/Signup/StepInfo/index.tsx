@@ -5,6 +5,7 @@ import {useLingui} from '@lingui/react'
 import * as EmailValidator from 'email-validator'
 import type tldts from 'tldts'
 
+import {usePdsProbe} from '#/lib/pds-picker/usePdsProbe'
 import {isEmailMaybeInvalid} from '#/lib/strings/email'
 import {logger} from '#/logger'
 import {useSignupContext} from '#/screens/Signup/state'
@@ -64,6 +65,11 @@ export function StepInfo({
   const {state, dispatch} = useSignupContext()
   const preemptivelyCompleteActivePolicyUpdate =
     usePreemptivelyCompleteActivePolicyUpdate()
+
+  // Background provider probing for the signup PDS dropdown. Lives here (not
+  // inside the dialog) so probing starts while the user fills in the form
+  // below (PRD §3.3 / M1). Unmounting this step (moving to HANDLE) stops it.
+  const pdsProbe = usePdsProbe()
 
   const inviteCodeValueRef = useRef<string>(state.inviteCode)
   const emailValueRef = useRef<string>(state.email)
@@ -180,6 +186,7 @@ export function StepInfo({
           minimal
           serviceUrl={state.serviceUrl}
           onSelectServiceUrl={v => dispatch({type: 'setServiceUrl', value: v})}
+          pdsProbe={pdsProbe}
         />
         {state.isLoading || isLoadingStarterPack ? (
           <View style={[a.align_center]}>
