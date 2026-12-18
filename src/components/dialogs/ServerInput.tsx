@@ -225,7 +225,12 @@ function DialogInner({
                       setTimeout(() => control.close(), 0)
                     }}>
                     <ButtonText>{toNiceDomain(result.url)}</ButtonText>
-                    <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
+                    <Text
+                      style={[
+                        a.text_sm,
+                        t.atoms.text_contrast_medium,
+                        {flexShrink: 0},
+                      ]}>
                       {pdsSuggestionMeta(result)}
                     </Text>
                   </Button>
@@ -365,11 +370,10 @@ function PdsProbeStatus({
 }
 
 /**
- * Measured RTT plus the provider's first handle domain, so the user can
- * preview the handle suffix before picking. Data-only display — no i18n.
+ * Measured RTT only. The provider's handle domain used to be shown here too,
+ * but PDS domains usually ARE the handle domain, so it was redundant and
+ * wrapped long rows on mobile (user decision 2026-12-18). Data-only, no i18n.
  */
 function pdsSuggestionMeta(result: PdsProbeResult): string {
-  const rtt = Math.round(result.rtt)
-  const domain = result.availableUserDomains[0]
-  return domain ? `${rtt} ms · ${domain}` : `${rtt} ms`
+  return `${Math.round(result.rtt)} ms`
 }
