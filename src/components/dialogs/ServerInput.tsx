@@ -46,9 +46,12 @@ export function ServerInputDialog({
   const {height} = useWindowDimensions()
   const formRef = useRef<DialogInnerRef>(null)
 
-  // persist these options between dialog open/close
+  // persist these options between dialog open/close. Defaults to 'custom':
+  // the default provider (Fatesky) is already selected before opening this
+  // dialog, so opening it signals intent to change providers — land directly
+  // on the custom tab (where signup suggestions live).
   const [fixedOption, setFixedOption] =
-    useState<SegmentedControlOptions>(BSKY_SERVICE)
+    useState<SegmentedControlOptions>('custom')
   const [previousCustomAddress, setPreviousCustomAddress] = useState('')
 
   const onClose = useCallback(() => {
