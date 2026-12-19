@@ -174,10 +174,11 @@ export function ExternalGif({
         <Image
           source={{
             uri:
-              !isPrefetched || (IS_WEB && !isAnimating)
+              !isPrefetched || (IS_WEB && (!isAnimating || !isVisible))
                 ? link.thumb
                 : params.playerUri,
-          }} // Web uses the thumb to control playback
+          }} // Web uses the thumb to control playback, and releases the HD
+          // animation whenever the embed leaves the viewport (iOS PWA jetsam)
           style={{flex: 1}}
           ref={imageRef}
           autoplay={isAnimating}

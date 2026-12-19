@@ -133,8 +133,9 @@ export function Controls({
   const autoplayDisabled = useAutoplayDisabled() || isWithinMessage
   useEffect(() => {
     if (active) {
-      // GIFs play immediately, videos wait until onScreen
-      if (onScreen || isGif) {
+      // Pause whenever off-screen — including GIF-presentation videos, which
+      // previously looped forever while scrolled away (iOS PWA jetsam).
+      if (onScreen) {
         if (!autoplayDisabled) play()
       } else {
         pause()
@@ -143,7 +144,7 @@ export function Controls({
     // useNativeHls: when the native HLS fallback sets video.src (after hls.js
     // dynamic import resolves), the <video> gains a src late. Re-evaluate
     // autoplay at that point so single-post pages auto-play like feeds do.
-  }, [onScreen, pause, active, play, autoplayDisabled, isGif, useNativeHls])
+  }, [onScreen, pause, active, play, autoplayDisabled, useNativeHls])
 
   // use minimal quality when not focused
   useEffect(() => {
