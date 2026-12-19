@@ -44,6 +44,7 @@ import {atoms as a, native, platform, useBreakpoints, web} from '#/alf'
 import * as Layout from '#/components/Layout'
 import {ListFooter} from '#/components/Lists'
 import {useAnalytics} from '#/analytics'
+import {IS_WEB} from '#/env'
 
 const PARENT_CHUNK_SIZE = 5
 const CHILDREN_CHUNK_SIZE = 50
@@ -64,16 +65,19 @@ export function PostThread({uri}: {uri: string}) {
    * One query to rule them all
    */
   const thread = usePostThread({anchor: uri})
-  const {anchor, hasParents} = useMemo(() => {
-    let hasParents = false
-    for (const item of thread.data.items) {
-      if (item.type === 'threadPost' && item.depth === 0) {
-        return {anchor: item, hasParents}
-      }
-      hasParents = true
+  // Plain computation instead of useMemo: React Compiler handles memoization,
+  // and the manual memo here forced the compiler to skip optimizing the whole
+  // component ("existing memoization could not be preserved").
+  let anchorItem: ThreadItem | undefined
+  let hasParents = false
+  for (const item of thread.data.items) {
+    if (item.type === 'threadPost' && item.depth === 0) {
+      anchorItem = item
+      break
     }
-    return {hasParents}
-  }, [thread.data.items])
+    hasParents = true
+  }
+  const anchor = anchorItem
 
   // Track post:view event when anchor post is viewed
   const seenPostUriRef = useRef<string | null>(null)
@@ -569,6 +573,12 @@ export function PostThread({uri}: {uri: string}) {
            * {@link https://reactnative.dev/docs/scrollview#maintainvisiblecontentposition}
            */
           maintainVisibleContentPosition={{minIndexForVisible: 0}}
+          /*
+           * The web anchor positioning in onContentSizeChangeWebOnly reads
+           * the parents' layout as they're prepended, so the thread renders
+           * every row on web.
+           */
+          disableVirtualization={IS_WEB}
           desktopFixedHeight
           sideBorders={false}
           ListFooterComponent={
