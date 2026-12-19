@@ -107,7 +107,6 @@ function ListImpl<ItemT>(
   ref: React.Ref<ListMethods>,
 ) {
   const contextScrollHandlers = useScrollHandlers()
-  const ax = useAnalytics()
 
   const disableFullWindowScroll = disableFullWindowScrollProp
 
@@ -265,9 +264,12 @@ function ListImpl<ItemT>(
     observeRow,
     getScrollOffsetForIndex,
   } = useListVirtualizer({
-    enabled:
-      !disableVirtualization &&
-      ax.features.enabled(ax.features.WebListVirtualizationEnable),
+    enabled: !disableVirtualization,
+    // NOTE(fork): upstream gates this behind the GrowthBook flag
+    // `web_list:virtualization:enable`, but this fork never fetches
+    // GrowthBook gates (refresh is stubbed), so the flag would always
+    // evaluate to false. Hard-enable instead; use `disableVirtualization`
+    // (or revert to the flag check) for an escape hatch.
     keys,
     initialNumToRender,
     scrollRootRef: disableFullWindowScroll ? nativeRef : null,
