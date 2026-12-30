@@ -77,14 +77,10 @@ function EditPostDialogInner({
   const onSave = useCallback(async () => {
     if (!canSave) return
     try {
-      const {confirmed} = await editPost({post, richtext})
+      await editPost({post, richtext})
       control.close()
       setTimeout(() => {
-        Toast.show(
-          confirmed
-            ? _(msg`Your post was updated`)
-            : _(msg`Your post was updated, waiting for it to sync`),
-        )
+        Toast.show(_(msg`Your post was updated`))
       }, 500)
     } catch (e) {
       if (e instanceof PostChangedError) {

@@ -7,8 +7,6 @@ import {
 import {useMutation, useQueryClient} from '@tanstack/react-query'
 
 import {resolveRT} from '#/lib/api/index'
-import {until} from '#/lib/async/until'
-import {logger} from '#/logger'
 import {updatePostShadow} from '#/state/cache/post-shadow'
 import {useAgent} from '#/state/session'
 
@@ -21,19 +19,7 @@ export class PostChangedError extends Error {
 export type EditPostResult = {
   cid: string
   record: AppBskyFeedPostNS.Record
-  /**
-   * Whether the AppView confirmed the edit in time. The edit is always saved
-   * at the PDS level; a false value just means it may take longer to show up
-   * in feeds (or that the AppView rejected it).
-   */
-  confirmed: boolean
 }
-
-/**
- * How long to wait for the AppView to pick up the edit, polling once a
- * second.
- */
-const CONFIRM_RETRIES = 15
 
 export function useEditPostMutation() {
   const agent = useAgent()
@@ -91,26 +77,8 @@ export function useEditPostMutation() {
       })
       const cid = res.data.cid
 
-      /*
-       * The PDS accepts any update, so check whether the AppView took it
-       * before telling the user it's fully live. Failure is not fatal: the
-       * edit is saved either way.
-       */
-      const confirmed = await until(
-        CONFIRM_RETRIES,
-        1e3,
-        (v: {data: {posts: {cid: string}[]}} | undefined) =>
-          v?.data.posts[0]?.cid === cid,
-        () => agent.app.bsky.feed.getPosts({uris: [post.uri]}),
-      )
-      if (!confirmed) {
-        logger.info('editPost: appview did not confirm the edit in time', {
-          uri: post.uri,
-        })
-      }
-
       updatePostShadow(queryClient, post.uri, {edit: {cid, record: next}})
-      return {cid, record: next, confirmed}
+      return {cid, record: next}
     },
   })
 }
