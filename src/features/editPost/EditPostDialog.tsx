@@ -46,9 +46,7 @@ export function EditPostDialog({
   return (
     <Dialog.Outer control={control} nativeOptions={{preventExpansion: true}}>
       <Dialog.Handle />
-      {control.isOpen && (
-        <EditPostDialogInner control={control} post={post} record={record} />
-      )}
+      <EditPostDialogInner control={control} post={post} record={record} />
     </Dialog.Outer>
   )
 }
