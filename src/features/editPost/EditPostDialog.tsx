@@ -132,11 +132,19 @@ function EditPostDialogInner({
           type={profile?.associated?.labeler ? 'labeler' : 'user'}
           style={[a.mt_xs]}
         />
-        <View style={a.flex_1}>
+        <View
+          style={[
+            a.flex_1,
+            a.rounded_md,
+            a.border,
+            t.atoms.bg_contrast_100,
+            t.atoms.border_contrast_low,
+            web({cursor: 'text'}),
+          ]}>
           <TextInput
             ref={textInputRef}
             richtext={richtext}
-            style={a.flex_1}
+            style={[a.flex_1, a.px_sm, a.py_sm, web({cursor: 'text'})]}
             placeholder={_(msg`Edit your post`)}
             autoFocus={IS_NATIVE}
             webForceMinHeight
