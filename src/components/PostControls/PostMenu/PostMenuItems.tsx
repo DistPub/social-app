@@ -77,6 +77,7 @@ import {
   Mute_Stroke2_Corner0_Rounded as Mute,
   Mute_Stroke2_Corner0_Rounded as MuteIcon,
 } from '#/components/icons/Mute'
+import {PencilLine_Stroke2_Corner0_Rounded as PencilIcon} from '#/components/icons/Pencil'
 import {PersonX_Stroke2_Corner0_Rounded as PersonX} from '#/components/icons/Person'
 import {Pin_Stroke2_Corner0_Rounded as PinIcon} from '#/components/icons/Pin'
 import {SettingsGear2_Stroke2_Corner0_Rounded as Gear} from '#/components/icons/SettingsGear2'
@@ -95,6 +96,7 @@ import {
 import * as Prompt from '#/components/Prompt'
 import {useAnalytics} from '#/analytics'
 import {IS_INTERNAL} from '#/env'
+import {EditPostDialog} from '#/features/editPost/EditPostDialog'
 import * as bsky from '#/types/bsky'
 
 let PostMenuItems = ({
@@ -143,6 +145,7 @@ let PostMenuItems = ({
   const postInteractionSettingsDialogControl = useDialogControl()
   const quotePostDetachConfirmControl = useDialogControl()
   const hideReplyConfirmControl = useDialogControl()
+  const editPostDialogControl = useDialogControl()
   const {mutateAsync: toggleReplyVisibility} =
     useToggleReplyVisibilityMutation()
 
@@ -722,6 +725,13 @@ let PostMenuItems = ({
               {isAuthor && (
                 <>
                   <Menu.Item
+                    testID="postDropdownEditPostBtn"
+                    label={_(msg`Edit post`)}
+                    onPress={() => editPostDialogControl.open()}>
+                    <Menu.ItemText>{_(msg`Edit post`)}</Menu.ItemText>
+                    <Menu.ItemIcon icon={PencilIcon} position="right" />
+                  </Menu.Item>
+                  <Menu.Item
                     testID="postDropdownEditPostInteractions"
                     label={_(msg`Edit interaction settings`)}
                     onPress={() => postInteractionSettingsDialogControl.open()}
@@ -788,6 +798,12 @@ let PostMenuItems = ({
         postUri={post.uri}
         rootPostUri={rootUri}
         initialThreadgateView={post.threadgate}
+      />
+
+      <EditPostDialog
+        control={editPostDialogControl}
+        post={post}
+        record={record}
       />
 
       <Prompt.Basic

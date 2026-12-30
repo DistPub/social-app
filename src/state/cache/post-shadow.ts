@@ -3,6 +3,7 @@ import {
   AppBskyEmbedRecord,
   AppBskyEmbedRecordWithMedia,
   type AppBskyFeedDefs,
+  type AppBskyFeedPost,
 } from '@atproto/api'
 import {type QueryClient} from '@tanstack/react-query'
 import EventEmitter from 'eventemitter3'
@@ -26,6 +27,7 @@ export interface PostShadow {
   pinned: boolean
   optimisticReplyCount: number | undefined
   bookmarked: boolean | undefined
+  edit: {cid: string; record: AppBskyFeedPost.Record} | undefined
 }
 
 export const POST_TOMBSTONE = Symbol('PostTombstone')
@@ -134,8 +136,17 @@ function mergeShadow(
     }
   }
 
+  let record: typeof post.record = post.record
+  let cid: string = post.cid
+  if (shadow.edit) {
+    record = shadow.edit.record
+    cid = shadow.edit.cid
+  }
+
   return castAsShadow({
     ...post,
+    record,
+    cid,
     embed: embed || post.embed,
     likeCount: likeCount,
     repostCount: repostCount,
