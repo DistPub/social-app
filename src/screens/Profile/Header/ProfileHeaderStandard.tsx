@@ -23,7 +23,6 @@ import {
 import {useRequireAuth, useSession} from '#/state/session'
 import {ProfileMenu} from '#/view/com/profile/ProfileMenu'
 import {atoms as a, platform, useBreakpoints, useTheme} from '#/alf'
-import {SubscribeProfileButton} from '#/components/activity-notifications/SubscribeProfileButton'
 import {Button, ButtonIcon, ButtonText} from '#/components/Button'
 import {DebugFieldDisplay} from '#/components/DebugFieldDisplay'
 import {useDialogControl} from '#/components/Dialog'
@@ -213,14 +212,12 @@ export {ProfileHeaderStandard}
 export function HeaderStandardButtons({
   profile,
   moderation,
-  moderationOpts,
   onFollow,
   onUnfollow,
   minimal,
 }: {
   profile: Shadow<AppBskyActorDefs.ProfileViewDetailed>
   moderation: ModerationDecision
-  moderationOpts: ModerationOpts
   onFollow?: () => void
   onUnfollow?: () => void
   minimal?: boolean
@@ -303,19 +300,6 @@ export function HeaderStandardButtons({
     }
   }
 
-  const subscriptionsAllowed = useMemo(() => {
-    switch (profile.associated?.activitySubscription?.allowSubscriptions) {
-      case 'followers':
-      case undefined:
-        return !!profile.viewer?.following
-      case 'mutuals':
-        return !!profile.viewer?.following && !!profile.viewer.followedBy
-      case 'none':
-      default:
-        return false
-    }
-  }, [profile])
-
   return (
     <>
       {isMe ? (
@@ -355,17 +339,7 @@ export function HeaderStandardButtons({
       ) : !profile.viewer?.blockedBy ? (
         <>
           {hasSession && (!minimal || profile.viewer?.following) && (
-            <>
-              {subscriptionsAllowed && (
-                <SubscribeProfileButton
-                  profile={profile}
-                  moderationOpts={moderationOpts}
-                  disableHint={minimal}
-                />
-              )}
-
-              <MessageProfileButton profile={profile} />
-            </>
+            <MessageProfileButton profile={profile} />
           )}
 
           {(!minimal || !profile.viewer?.following) && (

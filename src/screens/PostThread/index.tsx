@@ -304,14 +304,6 @@ export function PostThread({uri}: {uri: string}) {
     shouldHandleScroll.current = true
   }, [setDeferParents, setMaxChildrenCount])
 
-  const setSortWrapped = useCallback(
-    (sort: string) => {
-      prepareForParamsUpdate()
-      thread.actions.setSort(sort)
-    },
-    [thread, prepareForParamsUpdate],
-  )
-
   const setViewWrapped = useCallback(
     (view: ThreadViewOption) => {
       prepareForParamsUpdate()
@@ -534,12 +526,7 @@ export function PostThread({uri}: {uri: string}) {
           </Layout.Header.TitleText>
         </Layout.Header.Content>
         <Layout.Header.Slot>
-          <HeaderDropdown
-            sort={thread.state.sort}
-            setSort={setSortWrapped}
-            view={thread.state.view}
-            setView={setViewWrapped}
-          />
+          <HeaderDropdown view={thread.state.view} setView={setViewWrapped} />
         </Layout.Header.Slot>
       </Layout.Header.Outer>
 

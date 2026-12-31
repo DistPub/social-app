@@ -203,7 +203,6 @@ const MinimalHeader = memo(function MinimalHeader({
                 <HeaderStandardButtons
                   profile={profile}
                   moderation={moderation}
-                  moderationOpts={moderationOpts}
                   minimal
                 />
               </View>
