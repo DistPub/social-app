@@ -11,13 +11,10 @@ import * as SettingsList from '#/screens/Settings/components/SettingsList'
 import {atoms as a, useTheme} from '#/alf'
 import * as Admonition from '#/components/Admonition'
 import {BellRinging_Stroke2_Corner0_Rounded as BellRingingIcon} from '#/components/icons/BellRinging'
-import {EyeSlash_Stroke2_Corner0_Rounded as EyeSlashIcon} from '#/components/icons/EyeSlash'
 import {Key_Stroke2_Corner2_Rounded as KeyIcon} from '#/components/icons/Key'
 import {ShieldCheck_Stroke2_Corner0_Rounded as ShieldIcon} from '#/components/icons/Shield'
 import * as Layout from '#/components/Layout'
-import {InlineLinkText} from '#/components/Link'
 import {Email2FAToggle} from './components/Email2FAToggle'
-import {PwiOptOut} from './components/PwiOptOut'
 import {ItemTextWithSubtitle} from './NotificationSettings/components/ItemTextWithSubtitle'
 
 type Props = NativeStackScreenProps<
@@ -100,49 +97,15 @@ export function PrivacyAndSecuritySettingsScreen({}: Props) {
             />
           </SettingsList.LinkItem>
           <SettingsList.Divider />
-          <SettingsList.Group>
-            <SettingsList.ItemIcon icon={EyeSlashIcon} />
-            <SettingsList.ItemText>
-              <Trans>Logged-out visibility</Trans>
-            </SettingsList.ItemText>
-            <PwiOptOut />
-          </SettingsList.Group>
           <SettingsList.Item>
             <Admonition.Outer type="tip" style={[a.flex_1]}>
               <Admonition.Row>
                 <Admonition.Icon />
                 <Admonition.Content>
                   <Admonition.Text>
-                    <Trans>
-                      Note: Fatesky is an open and public network. This setting
-                      only limits the visibility of your content on the Fatesky
-                      app and website, and other apps may not respect this
-                      setting. Your content may still be shown to logged-out
-                      users by other apps and websites.
-                    </Trans>
-                  </Admonition.Text>
-                  <Admonition.Text>
-                    <InlineLinkText
-                      label={_(
-                        msg`Learn more about what is public on Fatesky.`,
-                      )}
-                      to="https://blueskyweb.zendesk.com/hc/en-us/articles/15835264007693-Data-Privacy">
-                      <Trans>Learn more about what is public on Fatesky.</Trans>
-                    </InlineLinkText>
-                  </Admonition.Text>
-                </Admonition.Content>
-              </Admonition.Row>
-            </Admonition.Outer>
-          </SettingsList.Item>
-          <SettingsList.Divider />
-          <SettingsList.Item>
-            <Admonition.Outer type="tip" style={[a.flex_1]}>
-              <Admonition.Row>
-                <Admonition.Icon />
-                <Admonition.Content>
-                  <Admonition.Text>
-                    注意你正在使用的app非官方应用，这里是fatesky，
-                    正是如上所说的第三方应用（我们的确不会遵守未登录用户可见性设置）。
+                    注意：你正在使用的是第三方客户端应用 fatesky（非 Bluesky
+                    官方应用），fatesky 的平台政策与 bluesky
+                    存在差异，请阅读以下说明。
                   </Admonition.Text>
                   <Admonition.Text>
                     fatesky专注于打造实时的去中心化app，你所看到的帖子都是在AT去中心化网络中实时抓取的，
@@ -150,8 +113,7 @@ export function PrivacyAndSecuritySettingsScreen({}: Props) {
                   </Admonition.Text>
                   <Admonition.Text>
                     不仅如此，fatesky的平台政策与bluesky有很大差别，
-                    只要AT去中心化网络中的PDS允许访问，
-                    你就能查看到任何帖子，
+                    只要AT去中心化网络中的PDS允许访问， 你就能查看到任何帖子，
                     在传输过程中fatesky不会有任何中间审查措施。
                     fatesky遵循在AT去中心化网络中进行审查的最佳实践，只通过标签机对帖子进行客户端审查。
                   </Admonition.Text>

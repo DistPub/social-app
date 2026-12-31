@@ -56,7 +56,6 @@ import {RichText} from '#/components/RichText'
 import * as Skele from '#/components/Skeleton'
 import {Text} from '#/components/Typography'
 import {VerificationCheckButton} from '#/components/verification/VerificationCheckButton'
-import {WhoCanReply} from '#/components/WhoCanReply'
 import {useAnalytics} from '#/analytics'
 import {useActorStatus} from '#/features/liveNow'
 import * as bsky from '#/types/bsky'
@@ -199,7 +198,6 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
 
   const threadRootUri = record.reply?.root?.uri || post.uri
   const authorHref = makeProfileLink(post.author)
-  const isThreadAuthor = getThreadAuthor(post, record) === currentAccount?.did
 
   const likesHref = useMemo(() => {
     const urip = new AtUri(post.uri)
@@ -422,10 +420,7 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
               </View>
             )}
           </ContentHider>
-          <ExpandedPostDetails
-            post={item.value.post}
-            isThreadAuthor={isThreadAuthor}
-          />
+          <ExpandedPostDetails post={item.value.post} />
           {post.repostCount !== 0 ||
           post.likeCount !== 0 ||
           post.quoteCount !== 0 ||
@@ -548,23 +543,20 @@ const ThreadItemAnchorInner = memo(function ThreadItemAnchorInner({
 
 function ExpandedPostDetails({
   post,
-  isThreadAuthor,
 }: {
   post: Extract<ThreadItem, {type: 'threadPost'}>['value']['post']
-  isThreadAuthor: boolean
 }) {
   const t = useTheme()
   const ax = useAnalytics()
   const {_, i18n} = useLingui()
   const translate = useTranslate()
-  const isRootPost = !('reply' in post.record)
   const langPrefs = useLanguagePrefs()
 
   const needsTranslation = useMemo(
     () =>
       Boolean(
         langPrefs.primaryLanguage &&
-          !isPostInLanguage(post, [langPrefs.primaryLanguage]),
+        !isPostInLanguage(post, [langPrefs.primaryLanguage]),
       ),
     [post, langPrefs.primaryLanguage],
   )
@@ -599,9 +591,6 @@ function ExpandedPostDetails({
         <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
           {niceDate(i18n, post.indexedAt, 'dot separated')}
         </Text>
-        {isRootPost && (
-          <WhoCanReply post={post} isThreadAuthor={isThreadAuthor} />
-        )}
         {needsTranslation && (
           <>
             <Text style={[a.text_sm, t.atoms.text_contrast_medium]}>
@@ -716,20 +705,6 @@ function BackdatedPostIndicator({post}: {post: AppBskyFeedDefs.PostView}) {
       </Prompt.Outer>
     </>
   )
-}
-
-function getThreadAuthor(
-  post: AppBskyFeedDefs.PostView,
-  record: AppBskyFeedPost.Record,
-): string {
-  if (!record.reply) {
-    return post.author.did
-  }
-  try {
-    return new AtUri(record.reply.root.uri).host
-  } catch {
-    return ''
-  }
 }
 
 export function ThreadItemAnchorSkeleton() {

@@ -111,7 +111,6 @@ import {SuggestedLanguage} from '#/view/com/composer/select-language/SuggestedLa
 // TODO: Prevent naming components that coincide with RN primitives
 // due to linting false positives
 import {TextInput} from '#/view/com/composer/text-input/TextInput'
-import {ThreadgateBtn} from '#/view/com/composer/threadgate/ThreadgateBtn'
 import {SubtitleDialogBtn} from '#/view/com/composer/videos/SubtitleDialog'
 import {VideoPreview} from '#/view/com/composer/videos/VideoPreview'
 import {VideoTranscodeProgress} from '#/view/com/composer/videos/VideoTranscodeProgress'
@@ -158,7 +157,6 @@ import {
   MAX_IMAGES,
   type PostAction,
   type PostDraft,
-  type ThreadDraft,
 } from './state/composer'
 import {
   NO_VIDEO,
@@ -1092,9 +1090,7 @@ export const ComposePost = ({
         onAcceptSuggestedLanguage={setAcceptedLanguageSuggestion}
       />
       <ComposerPills
-        isReply={!!replyTo}
         post={activePost}
-        thread={composerState.thread}
         dispatch={composerDispatch}
         bottomBarAnimatedStyle={bottomBarAnimatedStyle}
       />
@@ -1746,14 +1742,10 @@ function GifEmbedPreview({
 }
 
 function ComposerPills({
-  isReply,
-  thread,
   post,
   dispatch,
   bottomBarAnimatedStyle,
 }: {
-  isReply: boolean
-  thread: ThreadDraft
   post: PostDraft
   dispatch: (action: ComposerAction) => void
   bottomBarAnimatedStyle: StyleProp<ViewStyle>
@@ -1764,7 +1756,7 @@ function ComposerPills({
   const hasLink = !!post.embed.link
 
   // Don't render anything if no pills are going to be displayed
-  if (isReply && !hasMedia && !hasLink) {
+  if (!hasMedia && !hasLink) {
     return null
   }
 
@@ -1777,22 +1769,6 @@ function ComposerPills({
         bounces={false}
         keyboardShouldPersistTaps="always"
         showsHorizontalScrollIndicator={false}>
-        {isReply ? null : (
-          <ThreadgateBtn
-            postgate={thread.postgate}
-            onChangePostgate={nextPostgate => {
-              dispatch({type: 'update_postgate', postgate: nextPostgate})
-            }}
-            threadgateAllowUISettings={thread.threadgate}
-            onChangeThreadgateAllowUISettings={nextThreadgate => {
-              dispatch({
-                type: 'update_threadgate',
-                threadgate: nextThreadgate,
-              })
-            }}
-            style={bottomBarAnimatedStyle}
-          />
-        )}
         {hasMedia || hasLink ? (
           <LabelsBtn
             labels={post.labels}

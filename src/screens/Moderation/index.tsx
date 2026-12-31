@@ -25,18 +25,14 @@ import {atoms as a, useBreakpoints, useTheme, type ViewStyleProp} from '#/alf'
 import * as Admonition from '#/components/Admonition'
 import {AgeAssuranceAdmonition} from '#/components/ageAssurance/AgeAssuranceAdmonition'
 import {useAgeAssuranceCopy} from '#/components/ageAssurance/useAgeAssuranceCopy'
-import {Button, ButtonIcon, ButtonText} from '#/components/Button'
-import {useGlobalDialogsControlContext} from '#/components/dialogs/Context'
+import {ButtonIcon, ButtonText} from '#/components/Button'
 import {Divider} from '#/components/Divider'
 import * as Toggle from '#/components/forms/Toggle'
 import {ChevronRight_Stroke2_Corner0_Rounded as ChevronRight} from '#/components/icons/Chevron'
 import {CircleBanSign_Stroke2_Corner0_Rounded as CircleBanSign} from '#/components/icons/CircleBanSign'
 import {CircleCheck_Stroke2_Corner0_Rounded as CircleCheck} from '#/components/icons/CircleCheck'
 import {type Props as SVGIconProps} from '#/components/icons/common'
-import {EditBig_Stroke2_Corner0_Rounded as EditBig} from '#/components/icons/EditBig'
-import {Filter_Stroke2_Corner0_Rounded as Filter} from '#/components/icons/Filter'
 import {Group3_Stroke2_Corner0_Rounded as Group} from '#/components/icons/Group'
-import {Person_Stroke2_Corner0_Rounded as Person} from '#/components/icons/Person'
 import * as LabelingService from '#/components/LabelingServiceCard'
 import * as Layout from '#/components/Layout'
 import {InlineLinkText, Link} from '#/components/Link'
@@ -162,7 +158,6 @@ export function ModerationScreenInner({
   const t = useTheme()
   const setMinimalShellMode = useSetMinimalShellMode()
   const {gtMobile} = useBreakpoints()
-  const {mutedWordsDialogControl} = useGlobalDialogsControlContext()
   const {
     isLoading: isLabelersLoading,
     data: labelers,
@@ -269,36 +264,6 @@ export function ModerationScreenInner({
           t.atoms.bg_contrast_25,
         ]}>
         <Link
-          label={_(msg`View your default post interaction settings`)}
-          testID="interactionSettingsBtn"
-          to="/moderation/interaction-settings">
-          {state => (
-            <SubItem
-              title={_(msg`Interaction settings`)}
-              icon={EditBig}
-              style={[
-                (state.hovered || state.pressed) && [t.atoms.bg_contrast_50],
-              ]}
-            />
-          )}
-        </Link>
-        <Divider />
-        <Button
-          testID="mutedWordsBtn"
-          label={_(msg`Open muted words and tags settings`)}
-          onPress={() => mutedWordsDialogControl.open()}>
-          {state => (
-            <SubItem
-              title={_(msg`Muted words & tags`)}
-              icon={Filter}
-              style={[
-                (state.hovered || state.pressed) && [t.atoms.bg_contrast_50],
-              ]}
-            />
-          )}
-        </Button>
-        <Divider />
-        <Link
           label={_(msg`View your moderation lists`)}
           testID="moderationlistsBtn"
           to="/moderation/modlists">
@@ -314,21 +279,6 @@ export function ModerationScreenInner({
         </Link>
         <Divider />
         <Link
-          label={_(msg`View your muted accounts`)}
-          testID="mutedAccountsBtn"
-          to="/moderation/muted-accounts">
-          {state => (
-            <SubItem
-              title={_(msg`Muted accounts`)}
-              icon={Person}
-              style={[
-                (state.hovered || state.pressed) && [t.atoms.bg_contrast_50],
-              ]}
-            />
-          )}
-        </Link>
-        <Divider />
-        <Link
           label={_(msg`View your blocked accounts`)}
           testID="blockedAccountsBtn"
           to="/moderation/blocked-accounts">
@@ -336,21 +286,6 @@ export function ModerationScreenInner({
             <SubItem
               title={_(msg`Blocked accounts`)}
               icon={CircleBanSign}
-              style={[
-                (state.hovered || state.pressed) && [t.atoms.bg_contrast_50],
-              ]}
-            />
-          )}
-        </Link>
-        <Divider />
-        <Link
-          label={_(msg`Manage verification settings`)}
-          testID="verificationSettingsBtn"
-          to="/moderation/verification-settings">
-          {state => (
-            <SubItem
-              title={_(msg`Verification settings`)}
-              icon={CircleCheck}
               style={[
                 (state.hovered || state.pressed) && [t.atoms.bg_contrast_50],
               ]}
